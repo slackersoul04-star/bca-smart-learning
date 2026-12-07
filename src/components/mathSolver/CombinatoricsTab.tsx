@@ -2,20 +2,29 @@ import { Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   solveBinomialExpansion,
+  solveCircularAndRepetitionPermutations,
   solvePermutationCombination,
   solveRecurrenceRelation,
 } from '../../lib/mathSolver/combinatoricsSolver';
 import { StepSolutionCard } from './StepSolutionCard';
 
 type CombSubMode = 'counting' | 'binomial' | 'recurrence';
+type CountingOp =
+  | 'ncr'
+  | 'npr'
+  | 'factorial'
+  | 'circular'
+  | 'rep_power'
+  | 'rep_multiset';
 
 export function CombinatoricsTab() {
   const [subMode, setSubMode] = useState<CombSubMode>('counting');
 
   // Counting state
-  const [countOp, setCountOp] = useState<'ncr' | 'npr' | 'factorial'>('ncr');
+  const [countOp, setCountOp] = useState<CountingOp>('ncr');
   const [nVal, setNVal] = useState('8');
   const [rVal, setRVal] = useState('3');
+  const [repeatCounts, setRepeatCounts] = useState('2, 2, 1');
 
   // Binomial state
   const [termA, setTermA] = useState('2x');
@@ -30,15 +39,23 @@ export function CombinatoricsTab() {
   const [a1, setA1] = useState('4');
   const [numTerms, setNumTerms] = useState('8');
 
-  const countResult = useMemo(
-    () =>
-      solvePermutationCombination(
-        countOp,
-        Number(nVal || 0),
-        Number(rVal || 0)
-      ),
-    [countOp, nVal, rVal]
-  );
+  const countResult = useMemo(() => {
+    const n = Number(nVal || 0);
+    const r = Number(rVal || 0);
+    if (
+      countOp === 'circular' ||
+      countOp === 'rep_power' ||
+      countOp === 'rep_multiset'
+    ) {
+      return solveCircularAndRepetitionPermutations({
+        mode: countOp,
+        n,
+        r,
+        repeatCountsRaw: repeatCounts,
+      });
+    }
+    return solvePermutationCombination(countOp, n, r);
+  }, [countOp, nVal, rVal, repeatCounts]);
 
   const binomResult = useMemo(
     () => solveBinomialExpansion(termA, termB, Number(binomN || 0)),
@@ -129,13 +146,16 @@ export function CombinatoricsTab() {
               {[
                 { id: 'ncr', label: 'ⁿCᵣ (Choose)' },
                 { id: 'npr', label: 'ⁿPᵣ (Permute)' },
-                { id: 'factorial', label: 'n! (Factorial)' },
+                { id: 'factorial', label: 'n! (Fact)' },
+                { id: 'circular', label: '(n−1)! Circ.' },
+                { id: 'rep_power', label: 'nʳ Repeat' },
+                { id: 'rep_multiset', label: 'n!/Πrᵢ!' },
               ].map((op) => (
                 <button
                   key={op.id}
                   type="button"
-                  onClick={() => setCountOp(op.id as typeof countOp)}
-                  className={`min-h-[36px] px-2 rounded-xl text-xs font-semibold border transition-all ${
+                  onClick={() => setCountOp(op.id as CountingOp)}
+                  className={`min-h-[36px] px-2 rounded-xl text-xs font-semibold border transition-all whitespace-nowrap ${
                     countOp === op.id
                       ? 'bg-[#0F2747] dark:bg-[#19365F] border-transparent text-white dark:text-[#73A8FF]'
                       : 'bg-[#F6F8FC] dark:bg-[#111C2E] border-slate-200 dark:border-[#293950] text-slate-700 dark:text-[#A7B4C7]'
@@ -152,7 +172,7 @@ export function CombinatoricsTab() {
                   htmlFor="comb-n"
                   className="text-xs font-semibold text-slate-700 dark:text-[#F1F5F9]"
                 >
-                  n (0 – 100)
+                  n (Total items)
                 </label>
                 <input
                   id="comb-n"
@@ -166,13 +186,15 @@ export function CombinatoricsTab() {
                 />
               </div>
 
-              {countOp !== 'factorial' && (
+              {(countOp === 'ncr' ||
+                countOp === 'npr' ||
+                countOp === 'rep_power') && (
                 <div className="space-y-1">
                   <label
                     htmlFor="comb-r"
                     className="text-xs font-semibold text-slate-700 dark:text-[#F1F5F9]"
                   >
-                    r (0 – n)
+                    r (Selection)
                   </label>
                   <input
                     id="comb-r"
@@ -183,6 +205,25 @@ export function CombinatoricsTab() {
                     value={rVal}
                     onChange={(e) => setRVal(e.target.value)}
                     className="w-full min-h-[42px] px-3 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] font-mono-code text-sm text-slate-900 dark:text-[#F1F5F9] tabular-nums"
+                  />
+                </div>
+              )}
+
+              {countOp === 'rep_multiset' && (
+                <div className="space-y-1">
+                  <label
+                    htmlFor="comb-rep"
+                    className="text-xs font-semibold text-slate-700 dark:text-[#F1F5F9]"
+                  >
+                    Repeat Counts r₁, r₂…
+                  </label>
+                  <input
+                    id="comb-rep"
+                    type="text"
+                    value={repeatCounts}
+                    onChange={(e) => setRepeatCounts(e.target.value)}
+                    placeholder="2, 2, 1"
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] font-mono-code text-sm text-slate-900 dark:text-[#F1F5F9]"
                   />
                 </div>
               )}

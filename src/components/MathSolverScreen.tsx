@@ -1,40 +1,56 @@
 import {
   ArrowLeft,
+  BarChart3,
   Binary,
+  BookOpen,
   Calculator,
+  Compass,
+  FunctionSquare,
   GitBranch,
   Grid3X3,
-  Layers,
+  Move3D,
   Sigma,
+  SlidersHorizontal,
+  Sparkles,
   TrendingUp,
 } from 'lucide-react';
 import { useState } from 'react';
+import type { BcaWorkedExample } from '../data/bcaMathBook';
+import { AlgebraTab } from './mathSolver/AlgebraTab';
 import { CalculusLppTab } from './mathSolver/CalculusLppTab';
 import { CombinatoricsTab } from './mathSolver/CombinatoricsTab';
-import { GraphVectorsTab } from './mathSolver/GraphVectorsTab';
-import { LogicTab } from './mathSolver/LogicTab';
+import {
+  FormulaSheetModal,
+  type FormulaTargetTab,
+} from './mathSolver/FormulaSheetModal';
+import { GraphTheoryTab } from './mathSolver/GraphTheoryTab';
+import { MathSolverProvider } from './mathSolver/MathSolverContext';
 import { MatricesTab } from './mathSolver/MatricesTab';
-import { SetsRelationsTab } from './mathSolver/SetsRelationsTab';
+import { OptimizationTab } from './mathSolver/OptimizationTab';
+import { StatisticsTab } from './mathSolver/StatisticsTab';
+import { TrigonometryTab } from './mathSolver/TrigonometryTab';
+import { Unit1DiscreteTab } from './mathSolver/Unit1DiscreteTab';
+import { UniversalSolverTab } from './mathSolver/UniversalSolverTab';
+import { VectorSpaceTab } from './mathSolver/VectorSpaceTab';
 
-type MathTabId =
-  | 'logic'
-  | 'sets'
-  | 'matrices'
-  | 'combinatorics'
-  | 'graphs'
-  | 'calculus';
+type MathTabId = FormulaTargetTab;
 
 const MATH_TABS: Array<{
   id: MathTabId;
   label: string;
   icon: typeof Binary;
 }> = [
-  { id: 'logic', label: 'Logic & Boolean', icon: Binary },
-  { id: 'sets', label: 'Sets & Relations', icon: Layers },
-  { id: 'matrices', label: 'Matrices', icon: Grid3X3 },
-  { id: 'combinatorics', label: 'Combinatorics', icon: Sigma },
-  { id: 'graphs', label: 'Graphs & Vectors', icon: GitBranch },
-  { id: 'calculus', label: 'Calculus & LPP', icon: TrendingUp },
+  { id: 'universal', label: 'All-in-One Universal', icon: Sparkles },
+  { id: 'unit1', label: 'Unit I · Logic & Discrete', icon: Binary },
+  { id: 'unit2', label: 'Unit II · Linear Algebra', icon: Grid3X3 },
+  { id: 'unit3', label: 'Unit III · Combinatorics', icon: Sigma },
+  { id: 'unit4', label: 'Unit IV · Graph Theory', icon: GitBranch },
+  { id: 'unit5', label: 'Unit V · Vector Space', icon: Move3D },
+  { id: 'unit6', label: 'Unit VI · Optimization', icon: SlidersHorizontal },
+  { id: 'algebra', label: 'Algebra', icon: FunctionSquare },
+  { id: 'calculus', label: 'Calculus', icon: TrendingUp },
+  { id: 'trigonometry', label: 'Trigonometry', icon: Compass },
+  { id: 'statistics', label: 'Statistics', icon: BarChart3 },
 ];
 
 interface MathSolverScreenProps {
@@ -42,7 +58,34 @@ interface MathSolverScreenProps {
 }
 
 export function MathSolverScreen({ onBack }: MathSolverScreenProps) {
-  const [activeTab, setActiveTab] = useState<MathTabId>('logic');
+  const [activeTab, setActiveTab] = useState<MathTabId>('universal');
+  const [universalExpr, setUniversalExpr] = useState('x^2 - 5x + 6 = 0');
+  const [formulasOpen, setFormulasOpen] = useState(false);
+
+  const handleSelectFormula = ({
+    exampleQuery,
+    targetTab,
+  }: {
+    exampleQuery: string;
+    targetTab: FormulaTargetTab;
+  }) => {
+    if (targetTab === 'universal') {
+      setUniversalExpr(exampleQuery);
+    }
+    setActiveTab(targetTab);
+  };
+
+  const handleTryTextbookExample = (example: BcaWorkedExample) => {
+    if (example.solverQuery) {
+      setUniversalExpr(example.solverQuery);
+      setActiveTab('universal');
+    } else {
+      setActiveTab(example.targetTab);
+    }
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   return (
     <div className="min-h-full bg-[#F6F8FC] dark:bg-[#0B1220] select-none">
@@ -66,18 +109,27 @@ export function MathSolverScreen({ onBack }: MathSolverScreenProps) {
                 Math Solver
               </h1>
               <p className="text-[11px] font-medium text-slate-500 dark:text-[#A7B4C7] truncate">
-                BCAM112 · Offline Step-by-Step
+                FWU BCAM112 (Units I–VI) &amp; Universal Offline Engine
               </p>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setFormulasOpen(true)}
+            className="min-h-[38px] px-3 rounded-xl bg-white dark:bg-[#17243A] border border-slate-200/80 dark:border-[#293950] text-[#0F2747] dark:text-[#73A8FF] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-[#19365F] active:scale-95 transition-all whitespace-nowrap shrink-0"
+          >
+            <BookOpen size={14} />
+            <span>All Formulas</span>
+          </button>
         </div>
       </header>
 
       <div className="max-w-xl lg:max-w-4xl mx-auto px-4 pt-3 pb-10 space-y-4">
-        {/* Scrollable 6-Tab Interactive Strip */}
+        {/* Scrollable Category Tabs */}
         <div
           role="tablist"
-          aria-label="BCAM112 Math Solver Topics"
+          aria-label="Math Solver Topics"
           className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1"
         >
           {MATH_TABS.map((tab) => {
@@ -104,15 +156,36 @@ export function MathSolverScreen({ onBack }: MathSolverScreenProps) {
         </div>
 
         {/* Active Solver Workspace */}
-        <div role="tabpanel">
-          {activeTab === 'logic' && <LogicTab />}
-          {activeTab === 'sets' && <SetsRelationsTab />}
-          {activeTab === 'matrices' && <MatricesTab />}
-          {activeTab === 'combinatorics' && <CombinatoricsTab />}
-          {activeTab === 'graphs' && <GraphVectorsTab />}
-          {activeTab === 'calculus' && <CalculusLppTab />}
-        </div>
+        <MathSolverProvider
+          value={{ activeTab, tryTextbookExample: handleTryTextbookExample }}
+        >
+          <div role="tabpanel">
+            {activeTab === 'universal' && (
+              <UniversalSolverTab
+                expression={universalExpr}
+                onChangeExpression={setUniversalExpr}
+                onOpenFormulas={() => setFormulasOpen(true)}
+              />
+            )}
+            {activeTab === 'unit1' && <Unit1DiscreteTab />}
+            {activeTab === 'unit2' && <MatricesTab />}
+            {activeTab === 'unit3' && <CombinatoricsTab />}
+            {activeTab === 'unit4' && <GraphTheoryTab />}
+            {activeTab === 'unit5' && <VectorSpaceTab />}
+            {activeTab === 'unit6' && <OptimizationTab />}
+            {activeTab === 'algebra' && <AlgebraTab />}
+            {activeTab === 'calculus' && <CalculusLppTab />}
+            {activeTab === 'trigonometry' && <TrigonometryTab />}
+            {activeTab === 'statistics' && <StatisticsTab />}
+          </div>
+        </MathSolverProvider>
       </div>
+
+      <FormulaSheetModal
+        open={formulasOpen}
+        onClose={() => setFormulasOpen(false)}
+        onSelectFormula={handleSelectFormula}
+      />
     </div>
   );
 }

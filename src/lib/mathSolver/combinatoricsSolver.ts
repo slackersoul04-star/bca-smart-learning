@@ -122,6 +122,113 @@ export function solvePermutationCombination(
   };
 }
 
+export function solveCircularAndRepetitionPermutations(params: {
+  mode: 'circular' | 'rep_power' | 'rep_multiset';
+  n: number;
+  r?: number;
+  repeatCountsRaw?: string;
+}): SolverOutcome {
+  const { mode, n, r = 0, repeatCountsRaw = '' } = params;
+  if (!Number.isInteger(n) || n < 1 || n > 60) {
+    return {
+      ok: false,
+      error: 'Enter an integer n between 1 and 60.',
+      steps: [],
+      finalAnswer: '',
+    };
+  }
+
+  if (mode === 'circular') {
+    const val = factorialBig(n - 1);
+    return {
+      ok: true,
+      classification: 'Circular Permutation',
+      simplifiedForm: `(${n} − 1)! = ${n - 1}!`,
+      formula: 'P_circular(n) = (n − 1)!',
+      steps: [
+        {
+          title: 'Fix One Reference Position on the Circle',
+          detail: `Fixing 1 of the ${n} items eliminates rotational duplicates, leaving ${n - 1} items to permute linearly.`,
+          math: `P_circular(${n}) = (${n} − 1)! = ${n - 1}! = ${val.toString()}`,
+        },
+      ],
+      finalAnswer: `(${n} − 1)! = ${val.toString()}`,
+    };
+  }
+
+  if (mode === 'rep_power') {
+    if (!Number.isInteger(r) || r < 0 || r > 30) {
+      return {
+        ok: false,
+        error: 'Enter integer length r between 0 and 30.',
+        steps: [],
+        finalAnswer: '',
+      };
+    }
+    const val = BigInt(n) ** BigInt(r);
+    return {
+      ok: true,
+      classification: 'Permutation with Repetition Allowed',
+      simplifiedForm: `${n}^${r}`,
+      formula: 'n^r (r selections from n distinct choices with replacement)',
+      steps: [
+        {
+          title: 'Apply Multiplication Principle with Replacement',
+          detail: `Each of the ${r} position(s) has ${n} independent choices.`,
+          math: `${n}^${r} = ${val.toString()}`,
+        },
+      ],
+      finalAnswer: `${n}^${r} = ${val.toString()}`,
+    };
+  }
+
+  // rep_multiset: n! / (r1! * r2! * ...)
+  const counts = repeatCountsRaw
+    .split(/[\s,;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map(Number);
+
+  if (counts.length === 0 || counts.some((c) => !Number.isInteger(c) || c < 1)) {
+    return {
+      ok: false,
+      error: 'Enter positive integer repetition counts (e.g. 2, 2, 1 for APPLE).',
+      steps: [],
+      finalAnswer: '',
+    };
+  }
+
+  const sumCounts = counts.reduce((acc, c) => acc + c, 0);
+  if (sumCounts > n) {
+    return {
+      ok: false,
+      error: `Sum of repetition counts (${sumCounts}) cannot exceed total items n (${n}).`,
+      steps: [],
+      finalAnswer: '',
+    };
+  }
+
+  const num = factorialBig(n);
+  let den = 1n;
+  for (const c of counts) den *= factorialBig(c);
+  const ans = num / den;
+
+  return {
+    ok: true,
+    classification: 'Permutations of Multiset (Identical Objects)',
+    simplifiedForm: `${n}! / (${counts.map((c) => `${c}!`).join('·')})`,
+    formula: 'n! / (r₁! · r₂! · … · rₖ!)',
+    steps: [
+      {
+        title: 'Compute Numerator n! and Repetition Denominator',
+        detail: `Divide total ${n}! arrangements by identical-item permutations (${counts.map((c) => `${c}!`).join(' × ')}).`,
+        math: `${n}! / (${counts.map((c) => `${c}!`).join(' · ')}) = ${num.toString()} / ${den.toString()}`,
+      },
+    ],
+    finalAnswer: ans.toString(),
+  };
+}
+
 interface ParsedMonomial {
   coeff: number;
   varName: string;

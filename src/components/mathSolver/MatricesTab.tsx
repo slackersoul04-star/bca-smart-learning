@@ -7,12 +7,15 @@ import {
 import { StepSolutionCard } from './StepSolutionCard';
 
 const OPERATIONS: Array<{ id: MatrixOperation; label: string }> = [
+  { id: 'add', label: 'Add (A + B)' },
+  { id: 'subtract', label: 'Subtract (A − B)' },
+  { id: 'multiply', label: 'Multiply (A × B)' },
   { id: 'determinant', label: 'Determinant' },
   { id: 'inverse', label: 'Inverse (A⁻¹)' },
   { id: 'transpose', label: 'Transpose (Aᵀ)' },
-  { id: 'multiply', label: 'Multiply (A × B)' },
   { id: 'rank', label: 'Rank' },
-  { id: 'linear_system', label: 'Solve AX = B' },
+  { id: 'linear_system', label: 'Gaussian AX = B' },
+  { id: 'cramers_rule', label: "Cramer's Rule" },
   { id: 'eigen', label: '2×2 Eigen' },
 ];
 
@@ -70,7 +73,7 @@ export function MatricesTab() {
       ]);
       return;
     }
-    if (operation === 'linear_system') {
+    if (operation === 'linear_system' || operation === 'cramers_rule') {
       setSize(3);
       setMatrixA([
         ['2', '1', '-1'],
@@ -198,8 +201,10 @@ export function MatricesTab() {
           </div>
         </div>
 
-        {/* Optional Matrix B for Multiplication */}
-        {operation === 'multiply' && (
+        {/* Optional Matrix B for Add/Subtract/Multiply */}
+        {(operation === 'multiply' ||
+          operation === 'add' ||
+          operation === 'subtract') && (
           <div className="space-y-1.5">
             <span className="text-xs font-bold text-[#0F2747] dark:text-[#73A8FF]">
               Matrix B ({effectiveSize}×{effectiveSize})
@@ -230,8 +235,8 @@ export function MatricesTab() {
           </div>
         )}
 
-        {/* Optional Vector B for AX = B */}
-        {operation === 'linear_system' && (
+        {/* Optional Vector B for AX = B / Cramer's Rule */}
+        {(operation === 'linear_system' || operation === 'cramers_rule') && (
           <div className="space-y-1.5">
             <span className="text-xs font-bold text-[#0F2747] dark:text-[#73A8FF]">
               Constants Vector B (AX = B)

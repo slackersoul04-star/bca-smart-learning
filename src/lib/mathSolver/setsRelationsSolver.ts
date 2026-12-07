@@ -11,6 +11,7 @@ export interface SetOpsResult extends SolverOutcome {
   powerSetSizeA: number;
   powerSetSizeB: number;
   cartesianCount: number;
+  cartesianPairs?: string[];
   powerSetA?: string[];
   complementA?: string[];
 }
@@ -103,6 +104,16 @@ export function solveSetOperations(
       ? universal.filter((x) => !mapA.has(x))
       : undefined;
 
+  let cartesianPairs: string[] | undefined;
+  if (cartesianCount > 0 && cartesianCount <= 36) {
+    cartesianPairs = [];
+    for (const a of setA) {
+      for (const b of setB) {
+        cartesianPairs.push(`(${a}, ${b})`);
+      }
+    }
+  }
+
   const steps: SolverStep[] = [
     {
       title: 'Normalize Input Sets (Remove Duplicates)',
@@ -161,6 +172,7 @@ export function solveSetOperations(
     powerSetSizeA,
     powerSetSizeB,
     cartesianCount,
+    cartesianPairs,
     powerSetA,
     complementA,
   };
@@ -366,5 +378,187 @@ export function solveRelationProperties(
     isEquivalence,
     isPartialOrder,
     equivalenceClasses,
+  };
+}
+
+export interface FunctionCheckResult extends SolverOutcome {
+  domain: string[];
+  codomain: string[];
+  range: string[];
+  pairs: Array<[string, string]>;
+  isValidFunction: boolean;
+  injective: boolean;
+  surjective: boolean;
+  bijective: boolean;
+}
+
+export function solveFunctionProperties(
+  rawDomainA: string,
+  rawCodomainB: string,
+  rawMappings: string
+): FunctionCheckResult {
+  const emptyFail = (msg: string): FunctionCheckResult => ({
+    ok: false,
+    error: msg,
+    steps: [],
+    finalAnswer: '',
+    domain: [],
+    codomain: [],
+    range: [],
+    pairs: [],
+    isValidFunction: false,
+    injective: false,
+    surjective: false,
+    bijective: false,
+  });
+
+  const pairs = parseOrderedPairs(rawMappings);
+  if (pairs.length === 0) {
+    return emptyFail(
+      'Enter mapping pairs f = {(a, b), ...}, e.g. (1,a), (2,b), (3,c).'
+    );
+  }
+
+  const parsedA = parseSetInput(rawDomainA);
+  const parsedB = parseSetInput(rawCodomainB);
+  const domain =
+    parsedA.length > 0
+      ? parsedA
+      : Array.from(new Set(pairs.map(([a]) => a)));
+  const codomain =
+    parsedB.length > 0
+      ? parsedB
+      : Array.from(new Set(pairs.map(([, b]) => b)));
+
+  const domainSet = new Set(domain);
+  const codomainSet = new Set(codomain);
+
+  // Check well-definedness of f: A -> B
+  const outputsByInput = new Map<string, string[]>();
+  const invalidMembership: string[] = [];
+  for (const [x, y] of pairs) {
+    if (!domainSet.has(x)) invalidMembership.push(`${x} ∉ A`);
+    if (!codomainSet.has(y)) invalidMembership.push(`${y} ∉ B`);
+    const list = outputsByInput.get(x) ?? [];
+    if (!list.includes(y)) list.push(y);
+    outputsByInput.set(x, list);
+  }
+
+  const unmappedInputs = domain.filter((x) => !outputsByInput.has(x));
+  const multiMappedInputs = Array.from(outputsByInput.entries()).filter(
+    ([, outs]) => outs.length > 1
+  );
+
+  const isValidFunction =
+    invalidMembership.length === 0 &&
+    unmappedInputs.length === 0 &&
+    multiMappedInputs.length === 0;
+
+  const steps: SolverStep[] = [
+    {
+      title: 'Verify Well-Defined Function f: A → B',
+      detail: isValidFunction
+        ? `Every element in A = ${formatSet(domain)} maps to a unique element in B = ${formatSet(codomain)}.`
+        : [
+            invalidMembership.length > 0
+              ? `Out-of-set element(s): ${invalidMembership.join(', ')}.`
+              : '',
+            unmappedInputs.length > 0
+              ? `Unmapped domain element(s): ${unmappedInputs.join(', ')}.`
+              : '',
+            multiMappedInputs.length > 0
+              ? `Multiple outputs for: ${multiMappedInputs.map(([k, v]) => `${k}→{${v.join(',')}}`).join(', ')}.`
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' '),
+      math: `f = { ${pairs.map(([a, b]) => `(${a}, ${b})`).join(', ')} }`,
+    },
+  ];
+
+  if (!isValidFunction) {
+    return {
+      ok: true,
+      classification: 'Not a Valid Function',
+      simplifiedForm: 'Fails function definition',
+      formula: 'Every x ∈ A must map to exactly one y ∈ B',
+      steps,
+      finalAnswer: 'Not a valid function from A to B',
+      domain,
+      codomain,
+      range: Array.from(new Set(pairs.map(([, b]) => b))),
+      pairs,
+      isValidFunction: false,
+      injective: false,
+      surjective: false,
+      bijective: false,
+    };
+  }
+
+  // Check Injective (One-to-One)
+  const inputsByOutput = new Map<string, string[]>();
+  for (const x of domain) {
+    const y = (outputsByInput.get(x) ?? [])[0];
+    const list = inputsByOutput.get(y) ?? [];
+    list.push(x);
+    inputsByOutput.set(y, list);
+  }
+
+  const collisions = Array.from(inputsByOutput.entries()).filter(
+    ([, ins]) => ins.length > 1
+  );
+  const injective = collisions.length === 0;
+
+  const range = Array.from(inputsByOutput.keys());
+  const rangeSet = new Set(range);
+  const unreachedCodomain = codomain.filter((b) => !rangeSet.has(b));
+  const surjective = unreachedCodomain.length === 0;
+  const bijective = injective && surjective;
+
+  steps.push({
+    title: `Injective (One-to-One): ${injective ? 'Yes' : 'No'}`,
+    detail: injective
+      ? 'Distinct inputs in A map to distinct outputs in B (no collisions).'
+      : `Collision: ${collisions.map(([y, ins]) => `f(${ins.join(') = f(')}) = ${y}`).join('; ')}.`,
+  });
+
+  steps.push({
+    title: `Surjective (Onto): ${surjective ? 'Yes' : 'No'}`,
+    detail: surjective
+      ? `Range(f) = ${formatSet(range)} equals Codomain B = ${formatSet(codomain)}.`
+      : `Codomain element(s) ${formatSet(unreachedCodomain)} have no pre-image in A.`,
+    math: `Range(f) = ${formatSet(range)}`,
+  });
+
+  steps.push({
+    title: `Bijective (One-to-One & Onto): ${bijective ? 'Yes' : 'No'}`,
+    detail: bijective
+      ? 'Both Injective and Surjective hold ⇒ Bijection (invertible f⁻¹ exists).'
+      : 'A bijection requires both Injective and Surjective properties to hold.',
+  });
+
+  const label = bijective
+    ? 'Bijective (Injective + Surjective)'
+    : injective
+      ? 'Injective Only (One-to-One, Into)'
+      : surjective
+        ? 'Surjective Only (Many-to-One, Onto)'
+        : 'Neither Injective nor Surjective (Many-to-One, Into)';
+
+  return {
+    ok: true,
+    classification: label,
+    simplifiedForm: `|A|=${domain.length}, |B|=${codomain.length}, |Range|=${range.length}`,
+    formula: 'Injective (1-1) + Surjective (Onto) ⇔ Bijective',
+    steps,
+    finalAnswer: label,
+    domain,
+    codomain,
+    range,
+    pairs,
+    isValidFunction: true,
+    injective,
+    surjective,
+    bijective,
   };
 }

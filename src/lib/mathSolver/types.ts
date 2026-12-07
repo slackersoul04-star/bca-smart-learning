@@ -8,6 +8,13 @@ export interface SolverOutcome {
   ok: boolean;
   error?: string;
   formula?: string;
+  classification?: string;
+  simplifiedForm?: string;
+  given?: string[];
+  theorem?: string;
+  conclusion?: string;
+  examTip?: string;
+  bookTopicId?: string;
   steps: SolverStep[];
   finalAnswer: string;
 }

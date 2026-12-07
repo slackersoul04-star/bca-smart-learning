@@ -1,12 +1,15 @@
 import { formatMathNumber, type SolverOutcome, type SolverStep } from './types';
 
 export type MatrixOperation =
+  | 'add'
+  | 'subtract'
   | 'determinant'
   | 'transpose'
   | 'multiply'
   | 'inverse'
   | 'rank'
   | 'linear_system'
+  | 'cramers_rule'
   | 'eigen';
 
 export interface MatrixSolveResult extends SolverOutcome {
@@ -78,6 +81,44 @@ export function solveMatrixOperation(params: {
     ? matrixB.slice(0, size).map((r) => r.slice(0, size))
     : undefined;
   const bVec = vectorB ? vectorB.slice(0, size) : undefined;
+
+  if (operation === 'add' || operation === 'subtract') {
+    if (!B) {
+      return {
+        ok: false,
+        error: `Matrix B is required for A ${operation === 'add' ? '+' : '−'} B.`,
+        steps: [],
+        finalAnswer: '',
+      };
+    }
+    const sign = operation === 'add' ? 1 : -1;
+    const opSym = operation === 'add' ? '+' : '−';
+    const C: number[][] = Array.from({ length: size }, (_, i) =>
+      Array.from({ length: size }, (_, j) => A[i][j] + sign * B[i][j])
+    );
+    const cellLogs: string[] = [];
+    for (let i = 0; i < size; i++) {
+      for (let j = 0; j < size; j++) {
+        cellLogs.push(
+          `c${i + 1}${j + 1} = ${formatMathNumber(A[i][j], false)} ${opSym} (${formatMathNumber(B[i][j], false)}) = ${formatMathNumber(C[i][j], false)}`
+        );
+      }
+    }
+    return {
+      ok: true,
+      classification: `${size}×${size} Matrix ${operation === 'add' ? 'Addition' : 'Subtraction'}`,
+      formula: `(A ${opSym} B)ᵢⱼ = Aᵢⱼ ${opSym} Bᵢⱼ`,
+      steps: [
+        {
+          title: `Add/Subtract Corresponding Entries (A ${opSym} B)`,
+          detail: `Combine matching positions (i, j) across ${size}×${size} matrices.`,
+          math: cellLogs.join('  |  '),
+        },
+      ],
+      finalAnswer: `A ${opSym} B = ${matrixInline(C, false)}`,
+      resultMatrix: fmtMatrix(C, false),
+    };
+  }
 
   if (operation === 'determinant') {
     const steps: SolverStep[] = [];
@@ -440,6 +481,79 @@ export function solveMatrixOperation(params: {
     return {
       ok: true,
       formula: 'Gaussian Elimination + Back-Substitution (AX = B)',
+      steps,
+      finalAnswer: labeled,
+      resultVector: formattedSol,
+    };
+  }
+
+  if (operation === 'cramers_rule') {
+    const rhs = bVec ?? Array(size).fill(0);
+    const varNames = size === 2 ? ['x', 'y'] : ['x', 'y', 'z'];
+    const D = computeDet(A);
+
+    const steps: SolverStep[] = [
+      {
+        title: 'Compute Main Coefficient Determinant D = |A|',
+        detail: 'Find the determinant of coefficient matrix A.',
+        math: `D = |${matrixInline(A, false)}| = ${formatMathNumber(D, true)}`,
+      },
+    ];
+
+    const colDets: number[] = [];
+    for (let col = 0; col < size; col++) {
+      const replaced = A.map((row, rIdx) =>
+        row.map((val, cIdx) => (cIdx === col ? rhs[rIdx] ?? 0 : val))
+      );
+      const di = computeDet(replaced);
+      colDets.push(di);
+      steps.push({
+        title: `Compute D_${varNames[col]} (Replace Column ${col + 1} with B)`,
+        detail: `Substitute constants B = [${rhs.map((v) => formatMathNumber(v, true)).join(', ')}]ᵀ into column ${col + 1}.`,
+        math: `D_${varNames[col]} = |${matrixInline(replaced, false)}| = ${formatMathNumber(di, true)}`,
+      });
+    }
+
+    if (Math.abs(D) < 1e-9) {
+      const allZero = colDets.every((v) => Math.abs(v) < 1e-9);
+      steps.push({
+        title: 'Analyze Singular Determinant D = 0',
+        detail: allZero
+          ? 'D = 0 and all numerator determinants Dᵢ = 0, so equations are dependent (infinitely many solutions or degenerate).'
+          : 'D = 0 while at least one Dᵢ ≠ 0, so the system is inconsistent (no solution).',
+      });
+      return {
+        ok: true,
+        formula: "Cramer's Rule: xᵢ = Dᵢ / D",
+        classification: allZero ? 'Dependent System (D = 0)' : 'Inconsistent System (D = 0)',
+        steps,
+        finalAnswer: allZero
+          ? 'Infinitely Many Solutions (or Dependent, D = 0)'
+          : 'No Solution (Inconsistent System, D = 0)',
+      };
+    }
+
+    const sol = colDets.map((di) => di / D);
+    const formattedSol = sol.map((v) => formatMathNumber(v, true));
+    steps.push({
+      title: 'Divide Each Dᵢ by Main Determinant D',
+      detail: 'Apply xᵢ = Dᵢ / D for every unknown variable.',
+      math: varNames
+        .map(
+          (name, idx) =>
+            `${name} = ${formatMathNumber(colDets[idx], true)} / ${formatMathNumber(D, true)} = ${formattedSol[idx]}`
+        )
+        .join('   |   '),
+    });
+
+    const labeled = varNames
+      .map((name, idx) => `${name} = ${formattedSol[idx]}`)
+      .join(', ');
+
+    return {
+      ok: true,
+      formula: "Cramer's Rule: xᵢ = Dᵢ / D",
+      classification: 'Unique Solution (D ≠ 0)',
       steps,
       finalAnswer: labeled,
       resultVector: formattedSol,

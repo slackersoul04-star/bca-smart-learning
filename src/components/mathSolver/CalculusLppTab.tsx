@@ -6,9 +6,10 @@ import {
   solveSymbolicDerivative,
   type LppConstraint,
 } from '../../lib/mathSolver/calculusLppSolver';
+import { solveUniversalMath } from '../../utils/universalMathSolver';
 import { StepSolutionCard } from './StepSolutionCard';
 
-type CalcMode = 'derivative' | 'extrema' | 'lpp';
+type CalcMode = 'derivative' | 'integral' | 'limit' | 'extrema' | 'lpp';
 
 interface ConstraintDraft {
   id: string;
@@ -38,6 +39,15 @@ export function CalculusLppTab() {
   // Critical points state
   const [extremaExpr, setExtremaExpr] = useState('2x^3 - 3x^2 - 12x + 5');
 
+  // Integral state
+  const [intExpr, setIntExpr] = useState('3x^2 + cos(x)');
+  const [intLower, setIntLower] = useState('');
+  const [intUpper, setIntUpper] = useState('');
+
+  // Limit state
+  const [limExpr, setLimExpr] = useState('(x^2 - 1) / (x - 1)');
+  const [limTarget, setLimTarget] = useState('1');
+
   // LPP state
   const [sense, setSense] = useState<'max' | 'min'>('max');
   const [c1, setC1] = useState('40');
@@ -50,6 +60,21 @@ export function CalculusLppTab() {
     () => solveSymbolicDerivative(derivExpr, evalPoint),
     [derivExpr, evalPoint]
   );
+
+  const integralResult = useMemo(() => {
+    const e = intExpr.trim();
+    if (!e) return solveUniversalMath('');
+    const a = intLower.trim();
+    const b = intUpper.trim();
+    if (a && b) return solveUniversalMath(`int(${e}, x, ${a}, ${b})`);
+    return solveUniversalMath(`int(${e}, x)`);
+  }, [intExpr, intLower, intUpper]);
+
+  const limitResult = useMemo(() => {
+    const e = limExpr.trim();
+    if (!e) return solveUniversalMath('');
+    return solveUniversalMath(`limit(${e}, x, ${limTarget.trim() || '0'})`);
+  }, [limExpr, limTarget]);
 
   const extremaResult = useMemo(
     () => solveCriticalPoints(extremaExpr),
@@ -76,6 +101,13 @@ export function CalculusLppTab() {
     if (subMode === 'derivative') {
       setDerivExpr('(x^2 + 1) * exp(x)');
       setEvalPoint('1');
+    } else if (subMode === 'integral') {
+      setIntExpr('x^2 + sin(x)');
+      setIntLower('0');
+      setIntUpper('pi');
+    } else if (subMode === 'limit') {
+      setLimExpr('sin(x) / x');
+      setLimTarget('0');
     } else if (subMode === 'extrema') {
       setExtremaExpr('x^4 - 4x^3 + 10');
     } else {
@@ -128,9 +160,11 @@ export function CalculusLppTab() {
         </div>
 
         {/* Sub-Mode Switch */}
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200/70 dark:border-[#293950]">
+        <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-3 gap-1 p-1 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200/70 dark:border-[#293950]">
           {[
             { id: 'derivative', label: 'd/dx Deriv' },
+            { id: 'integral', label: '∫ Integral' },
+            { id: 'limit', label: 'lim Limit' },
             { id: 'extrema', label: 'Extrema' },
             { id: 'lpp', label: '2-Var LPP' },
           ].map((m) => (
@@ -138,7 +172,7 @@ export function CalculusLppTab() {
               key={m.id}
               type="button"
               onClick={() => setSubMode(m.id as CalcMode)}
-              className={`min-h-[38px] rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+              className={`min-h-[36px] px-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
                 subMode === m.id
                   ? 'bg-white dark:bg-[#19365F] text-[#0F2747] dark:text-[#F1F5F9] shadow-xs'
                   : 'text-slate-600 dark:text-[#A7B4C7]'
@@ -186,6 +220,103 @@ export function CalculusLppTab() {
                 onChange={(e) => setEvalPoint(e.target.value)}
                 placeholder="Leave blank for symbolic only"
                 className="w-full min-h-[40px] px-3 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] font-mono-code text-sm text-slate-900 dark:text-[#F1F5F9] tabular-nums"
+              />
+            </div>
+          </div>
+        )}
+
+        {subMode === 'integral' && (
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <label
+                htmlFor="calc-int-expr"
+                className="text-xs font-semibold text-slate-700 dark:text-[#F1F5F9]"
+              >
+                Integrand ∫ f(x) dx
+              </label>
+              <input
+                id="calc-int-expr"
+                type="text"
+                value={intExpr}
+                onChange={(e) => setIntExpr(e.target.value)}
+                placeholder="e.g. 3x^2 + cos(x)"
+                className="w-full min-h-[42px] px-3 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] font-mono-code text-sm text-slate-900 dark:text-[#F1F5F9] select-text"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label
+                  htmlFor="calc-int-a"
+                  className="text-xs font-semibold text-slate-700 dark:text-[#F1F5F9]"
+                >
+                  Lower Limit a (optional)
+                </label>
+                <input
+                  id="calc-int-a"
+                  type="text"
+                  value={intLower}
+                  onChange={(e) => setIntLower(e.target.value)}
+                  placeholder="e.g. 0"
+                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] font-mono-code text-sm text-slate-900 dark:text-[#F1F5F9]"
+                />
+              </div>
+              <div className="space-y-1">
+                <label
+                  htmlFor="calc-int-b"
+                  className="text-xs font-semibold text-slate-700 dark:text-[#F1F5F9]"
+                >
+                  Upper Limit b (optional)
+                </label>
+                <input
+                  id="calc-int-b"
+                  type="text"
+                  value={intUpper}
+                  onChange={(e) => setIntUpper(e.target.value)}
+                  placeholder="e.g. 3 or pi"
+                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] font-mono-code text-sm text-slate-900 dark:text-[#F1F5F9]"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-[#A7B4C7]">
+              Leave limits blank for Indefinite Integral (+ C), or fill both a &amp; b for Definite Integral.
+            </p>
+          </div>
+        )}
+
+        {subMode === 'limit' && (
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <label
+                htmlFor="calc-lim-expr"
+                className="text-xs font-semibold text-slate-700 dark:text-[#F1F5F9]"
+              >
+                Expression f(x)
+              </label>
+              <input
+                id="calc-lim-expr"
+                type="text"
+                value={limExpr}
+                onChange={(e) => setLimExpr(e.target.value)}
+                placeholder="e.g. (x^2 - 1)/(x - 1) or sin(x)/x"
+                className="w-full min-h-[42px] px-3 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] font-mono-code text-sm text-slate-900 dark:text-[#F1F5F9] select-text"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label
+                htmlFor="calc-lim-target"
+                className="text-xs font-semibold text-slate-700 dark:text-[#F1F5F9]"
+              >
+                As x → (number or Infinity)
+              </label>
+              <input
+                id="calc-lim-target"
+                type="text"
+                value={limTarget}
+                onChange={(e) => setLimTarget(e.target.value)}
+                placeholder="e.g. 1, 0, Infinity"
+                className="w-full min-h-[40px] px-3 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] font-mono-code text-sm text-slate-900 dark:text-[#F1F5F9]"
               />
             </div>
           </div>
@@ -386,6 +517,8 @@ export function CalculusLppTab() {
       {/* Output Column */}
       <div className="lg:col-span-7">
         {subMode === 'derivative' && <StepSolutionCard outcome={derivResult} />}
+        {subMode === 'integral' && <StepSolutionCard outcome={integralResult} />}
+        {subMode === 'limit' && <StepSolutionCard outcome={limitResult} />}
 
         {subMode === 'extrema' && (
           <StepSolutionCard
