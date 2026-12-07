@@ -2,6 +2,7 @@ import {
   ArrowRight,
   Bookmark,
   BookOpenCheck,
+  Calculator,
   CalendarCheck2,
   Check,
   CheckCircle2,
@@ -11,7 +12,6 @@ import {
   Play,
   Plus,
   Search,
-  Sparkles,
   Target,
   Terminal,
   Trash2,
@@ -45,7 +45,7 @@ interface HomeScreenProps {
   onResumeStudy: () => void;
   onOpenQuestionBook: () => void;
   onOpenPractice: () => void;
-  onOpenTutor: () => void;
+  onOpenMathSolver: () => void;
   onOpenPythonLab: () => void;
   onOpenSavedHub: () => void;
   onOpenSearch: () => void;
@@ -68,7 +68,7 @@ export function HomeScreen({
   onResumeStudy,
   onOpenQuestionBook,
   onOpenPractice,
-  onOpenTutor,
+  onOpenMathSolver,
   onOpenPythonLab,
   onOpenSavedHub,
   onOpenSearch,
@@ -122,12 +122,12 @@ export function HomeScreen({
       onClick: onOpenPractice,
     },
     {
-      id: 'ai-tutor',
-      title: 'AI Tutor',
-      icon: Sparkles,
+      id: 'math-solver',
+      title: 'Math Solver',
+      icon: Calculator,
       circleClass:
         'bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300',
-      onClick: onOpenTutor,
+      onClick: onOpenMathSolver,
     },
     {
       id: 'python-lab',

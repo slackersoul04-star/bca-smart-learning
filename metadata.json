@@ -2,7 +2,5 @@
   "name": "BCA Smart Learning",
   "description": "Mobile-first study companion for Far Western University BCA 1st Semester students with live syllabus, units, and topic notes.",
   "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "majorCapabilities": []
 }

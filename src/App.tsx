@@ -7,12 +7,12 @@ import { GraduationCap } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { AdminScreen } from './components/AdminScreen';
-import { AiTutorScreen } from './components/AiTutorScreen';
 import { AuthScreen } from './components/AuthScreen';
 import { BottomNav } from './components/BottomNav';
 import { ExamHubScreen } from './components/ExamHubScreen';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { HomeScreen } from './components/HomeScreen';
+import { MathSolverScreen } from './components/MathSolverScreen';
 import { ProfileScreen } from './components/ProfileScreen';
 import { ProgressScreen } from './components/ProgressScreen';
 import { OfflineIndicator } from './components/PWAControls';
@@ -46,7 +46,6 @@ import type {
   Subject,
   TabId,
   Topic,
-  TutorLaunchContext,
   Unit,
 } from './types/academic';
 
@@ -178,16 +177,13 @@ export default function App() {
       | 'question-book'
       | 'practice-tests'
       | 'practice'
-      | 'tutor'
+      | 'math-solver'
       | 'python-lab'
-      | 'saved',
-    context?: TutorLaunchContext
+      | 'saved'
   ) => {
     setActiveTab('home');
     setPracticeReturnTarget(null);
-    if (type === 'tutor') {
-      setHomeOverlay({ type: 'tutor', context });
-    } else if (type === 'practice-tests') {
+    if (type === 'practice-tests') {
       setHomeOverlay({ type: 'practice-tests' });
     } else {
       setHomeOverlay({ type });
@@ -423,18 +419,6 @@ export default function App() {
           onRecordStudySeconds={(seconds) =>
             recordStudySeconds(selectedSubject.id, seconds)
           }
-          onAskAi={(selectedSnippet, options) =>
-            handleOpenHomeOverlay('tutor', {
-              mode: 'tutor',
-              subjectId: selectedSubject.id,
-              unitId: selectedUnit.id,
-              topicId: selectedTopic.id,
-              initialPrompt: selectedSnippet,
-              studyPreset: options?.studyPreset,
-              autoSend: options?.autoSend,
-              prefetchedSyllabusNotes: options?.prefetchedSyllabusNotes,
-            })
-          }
           onMarkCompleted={() =>
             markTopicCompleted(selectedSubject, selectedUnit, selectedTopic)
           }
@@ -497,12 +481,7 @@ export default function App() {
               returnSubject: selectedSubject,
             })
           }
-          onOpenMathSolver={() =>
-            handleOpenHomeOverlay('tutor', {
-              mode: 'math',
-              subjectId: selectedSubject.id,
-            })
-          }
+          onOpenMathSolver={() => handleOpenHomeOverlay('math-solver')}
           onOpenPythonLab={handleOpenPythonLab}
         />
       );
@@ -560,14 +539,8 @@ export default function App() {
               onRecordStudySeconds={recordStudySeconds}
             />
           );
-        case 'tutor':
-          return (
-            <AiTutorScreen
-              subjects={subjects}
-              initialContext={homeOverlay.context}
-              onBack={handleBackToHome}
-            />
-          );
+        case 'math-solver':
+          return <MathSolverScreen onBack={handleBackToHome} />;
         case 'python-lab':
           return <PythonLabScreen onBack={handleBackToHome} />;
         case 'saved':
@@ -613,7 +586,7 @@ export default function App() {
             onResumeStudy={handleResumeStudy}
             onOpenQuestionBook={() => handleOpenHomeOverlay('question-book')}
             onOpenPractice={() => handleOpenHomeOverlay('practice')}
-            onOpenTutor={() => handleOpenHomeOverlay('tutor')}
+            onOpenMathSolver={() => handleOpenHomeOverlay('math-solver')}
             onOpenPythonLab={handleOpenPythonLab}
             onOpenSavedHub={() => handleOpenHomeOverlay('saved')}
             onOpenSearch={() => setSearchOpen(true)}

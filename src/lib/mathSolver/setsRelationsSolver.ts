@@ -1,0 +1,370 @@
+import type { SolverOutcome, SolverStep } from './types';
+
+export interface SetOpsResult extends SolverOutcome {
+  setA: string[];
+  setB: string[];
+  union: string[];
+  intersection: string[];
+  diffAB: string[];
+  diffBA: string[];
+  symDiff: string[];
+  powerSetSizeA: number;
+  powerSetSizeB: number;
+  cartesianCount: number;
+  powerSetA?: string[];
+  complementA?: string[];
+}
+
+export interface RelationCheckResult extends SolverOutcome {
+  domain: string[];
+  pairs: Array<[string, string]>;
+  reflexive: boolean;
+  irreflexive: boolean;
+  symmetric: boolean;
+  antisymmetric: boolean;
+  transitive: boolean;
+  isEquivalence: boolean;
+  isPartialOrder: boolean;
+  equivalenceClasses?: string[];
+}
+
+export function parseSetInput(raw: string): string[] {
+  const cleaned = raw.replace(/^\{|\}$/g, '').trim();
+  if (!cleaned) return [];
+  return Array.from(
+    new Set(
+      cleaned
+        .split(/[\s,;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
+  );
+}
+
+function formatSet(items: string[]): string {
+  return items.length > 0 ? `{${items.join(', ')}}` : '∅';
+}
+
+export function solveSetOperations(
+  rawA: string,
+  rawB: string,
+  rawUniversal = ''
+): SetOpsResult {
+  const setA = parseSetInput(rawA);
+  const setB = parseSetInput(rawB);
+  const universal = parseSetInput(rawUniversal);
+
+  if (setA.length === 0 && setB.length === 0) {
+    return {
+      ok: false,
+      error: 'Enter elements for at least one set (e.g. 1, 2, 3, 4).',
+      steps: [],
+      finalAnswer: '',
+      setA: [],
+      setB: [],
+      union: [],
+      intersection: [],
+      diffAB: [],
+      diffBA: [],
+      symDiff: [],
+      powerSetSizeA: 1,
+      powerSetSizeB: 1,
+      cartesianCount: 0,
+    };
+  }
+
+  const mapA = new Set(setA);
+  const mapB = new Set(setB);
+
+  const union = Array.from(new Set([...setA, ...setB]));
+  const intersection = setA.filter((x) => mapB.has(x));
+  const diffAB = setA.filter((x) => !mapB.has(x));
+  const diffBA = setB.filter((x) => !mapA.has(x));
+  const symDiff = [...diffAB, ...diffBA];
+  const powerSetSizeA = Math.pow(2, setA.length);
+  const powerSetSizeB = Math.pow(2, setB.length);
+  const cartesianCount = setA.length * setB.length;
+
+  let powerSetA: string[] | undefined;
+  if (setA.length <= 4) {
+    powerSetA = [];
+    const total = 1 << setA.length;
+    for (let mask = 0; mask < total; mask++) {
+      const subset: string[] = [];
+      for (let i = 0; i < setA.length; i++) {
+        if ((mask >> i) & 1) subset.push(setA[i]);
+      }
+      powerSetA.push(formatSet(subset));
+    }
+  }
+
+  const complementA =
+    universal.length > 0
+      ? universal.filter((x) => !mapA.has(x))
+      : undefined;
+
+  const steps: SolverStep[] = [
+    {
+      title: 'Normalize Input Sets (Remove Duplicates)',
+      detail: `|A| = ${setA.length}, |B| = ${setB.length}${universal.length > 0 ? `, |U| = ${universal.length}` : ''}.`,
+      math: `A = ${formatSet(setA)}   |   B = ${formatSet(setB)}`,
+    },
+    {
+      title: 'Union (A ∪ B)',
+      detail: 'All distinct elements belonging to A or B (or both).',
+      math: `A ∪ B = ${formatSet(union)}  (|A ∪ B| = ${union.length})`,
+    },
+    {
+      title: 'Intersection (A ∩ B)',
+      detail: 'Elements present in both A and B.',
+      math: `A ∩ B = ${formatSet(intersection)}  (|A ∩ B| = ${intersection.length})`,
+    },
+    {
+      title: 'Set Differences (A − B and B − A)',
+      detail: 'Elements in one set that do not belong to the other.',
+      math: `A − B = ${formatSet(diffAB)}   |   B − A = ${formatSet(diffBA)}`,
+    },
+    {
+      title: 'Symmetric Difference (A Δ B)',
+      detail: 'Elements in either A or B, but not in both: (A − B) ∪ (B − A).',
+      math: `A Δ B = ${formatSet(symDiff)}`,
+    },
+    {
+      title: 'Power Set Size & Cartesian Product Cardinality',
+      detail: `|P(A)| = 2^|A| = 2^${setA.length} = ${powerSetSizeA}; |P(B)| = 2^${setB.length} = ${powerSetSizeB}; |A × B| = |A| × |B| = ${cartesianCount}.`,
+      math: powerSetA
+        ? `P(A) = { ${powerSetA.join(', ')} }`
+        : `|P(A)| = ${powerSetSizeA}, |A × B| = ${cartesianCount}`,
+    },
+  ];
+
+  if (complementA) {
+    steps.push({
+      title: 'Complement of A (A′ = U − A)',
+      detail: 'Elements in Universal Set U not in A.',
+      math: `A′ = ${formatSet(complementA)}`,
+    });
+  }
+
+  return {
+    ok: true,
+    formula: 'Set Algebra: A ∪ B, A ∩ B, A − B, A Δ B, |P(A)| = 2ⁿ',
+    steps,
+    finalAnswer: `A ∪ B = ${formatSet(union)} · A ∩ B = ${formatSet(intersection)} · |P(A)| = ${powerSetSizeA}`,
+    setA,
+    setB,
+    union,
+    intersection,
+    diffAB,
+    diffBA,
+    symDiff,
+    powerSetSizeA,
+    powerSetSizeB,
+    cartesianCount,
+    powerSetA,
+    complementA,
+  };
+}
+
+export function parseOrderedPairs(raw: string): Array<[string, string]> {
+  const pairs: Array<[string, string]> = [];
+  const matches = Array.from(
+    raw.matchAll(/\(\s*([^(),;\s]+)\s*,\s*([^(),;\s]+)\s*\)/g)
+  );
+  for (const m of matches) {
+    pairs.push([m[1].trim(), m[2].trim()]);
+  }
+  return pairs;
+}
+
+export function solveRelationProperties(
+  rawSetS: string,
+  rawPairs: string
+): RelationCheckResult {
+  const pairs = parseOrderedPairs(rawPairs);
+  if (pairs.length === 0 && !rawPairs.trim()) {
+    return {
+      ok: false,
+      error:
+        'Enter ordered pairs like (1,1), (1,2), (2,1), (2,2) to check relation properties.',
+      steps: [],
+      finalAnswer: '',
+      domain: [],
+      pairs: [],
+      reflexive: false,
+      irreflexive: false,
+      symmetric: false,
+      antisymmetric: false,
+      transitive: false,
+      isEquivalence: false,
+      isPartialOrder: false,
+    };
+  }
+
+  if (rawPairs.trim() && pairs.length === 0) {
+    return {
+      ok: false,
+      error:
+        'Could not find valid ordered pairs. Format pairs as (a, b), e.g. (1,1), (1,2), (2,2).',
+      steps: [],
+      finalAnswer: '',
+      domain: [],
+      pairs: [],
+      reflexive: false,
+      irreflexive: false,
+      symmetric: false,
+      antisymmetric: false,
+      transitive: false,
+      isEquivalence: false,
+      isPartialOrder: false,
+    };
+  }
+
+  const parsedSet = parseSetInput(rawSetS);
+  const inferredElements = Array.from(
+    new Set(pairs.flatMap(([a, b]) => [a, b]))
+  );
+  const domain =
+    parsedSet.length > 0
+      ? Array.from(new Set([...parsedSet, ...inferredElements]))
+      : inferredElements;
+
+  // Deduplicate pairs
+  const pairSet = new Set<string>();
+  const uniquePairs: Array<[string, string]> = [];
+  for (const [a, b] of pairs) {
+    const key = `${a}:::${b}`;
+    if (!pairSet.has(key)) {
+      pairSet.add(key);
+      uniquePairs.push([a, b]);
+    }
+  }
+  const hasPair = (a: string, b: string) => pairSet.has(`${a}:::${b}`);
+
+  // 1. Reflexive & Irreflexive
+  const missingReflexive = domain.filter((x) => !hasPair(x, x));
+  const presentSelfPairs = domain.filter((x) => hasPair(x, x));
+  const reflexive = domain.length > 0 && missingReflexive.length === 0;
+  const irreflexive = presentSelfPairs.length === 0;
+
+  // 2. Symmetric
+  const missingSymmetric: string[] = [];
+  for (const [a, b] of uniquePairs) {
+    if (!hasPair(b, a)) {
+      missingSymmetric.push(`(${a},${b}) ∈ R but (${b},${a}) ∉ R`);
+    }
+  }
+  const symmetric = missingSymmetric.length === 0;
+
+  // 3. Antisymmetric
+  const antisymViolations: string[] = [];
+  for (const [a, b] of uniquePairs) {
+    if (a !== b && hasPair(b, a)) {
+      antisymViolations.push(`(${a},${b}) and (${b},${a}) both in R with ${a} ≠ ${b}`);
+    }
+  }
+  const antisymmetric = antisymViolations.length === 0;
+
+  // 4. Transitive
+  const missingTransitive: string[] = [];
+  for (const [a, b] of uniquePairs) {
+    for (const [b2, c] of uniquePairs) {
+      if (b === b2 && !hasPair(a, c)) {
+        missingTransitive.push(`(${a},${b}),(${b},${c}) ∈ R ⇒ (${a},${c}) missing`);
+      }
+    }
+  }
+  const transitive = missingTransitive.length === 0;
+
+  const isEquivalence = reflexive && symmetric && transitive;
+  const isPartialOrder = reflexive && antisymmetric && transitive;
+
+  let equivalenceClasses: string[] | undefined;
+  if (isEquivalence) {
+    const seen = new Set<string>();
+    equivalenceClasses = [];
+    for (const x of domain) {
+      if (seen.has(x)) continue;
+      const cls = domain.filter((y) => hasPair(x, y));
+      for (const y of cls) seen.add(y);
+      equivalenceClasses.push(`[${x}] = ${formatSet(cls)}`);
+    }
+  }
+
+  const steps: SolverStep[] = [
+    {
+      title: 'Base Set S and Relation R',
+      detail: `Checking properties on S = ${formatSet(domain)} with |R| = ${uniquePairs.length} ordered pair(s).`,
+      math: `R = { ${uniquePairs.map(([a, b]) => `(${a},${b})`).join(', ')} }`,
+    },
+    {
+      title: `Reflexive: ${reflexive ? 'Yes' : 'No'} | Irreflexive: ${irreflexive ? 'Yes' : 'No'}`,
+      detail: reflexive
+        ? `Every element x ∈ S has (x, x) ∈ R.`
+        : `Missing self-pairs: ${missingReflexive.map((x) => `(${x},${x})`).join(', ')}. ${irreflexive ? 'No (x,x) pairs exist, so R is Irreflexive.' : `Contains self-pair(s) ${presentSelfPairs.map((x) => `(${x},${x})`).join(', ')}, so R is neither reflexive nor irreflexive.`}`,
+    },
+    {
+      title: `Symmetric: ${symmetric ? 'Yes' : 'No'}`,
+      detail: symmetric
+        ? 'For every (a, b) ∈ R, the reverse pair (b, a) is also in R.'
+        : `Counterexample: ${missingSymmetric[0]}.`,
+    },
+    {
+      title: `Antisymmetric: ${antisymmetric ? 'Yes' : 'No'}`,
+      detail: antisymmetric
+        ? 'No distinct elements a ≠ b have both (a, b) ∈ R and (b, a) ∈ R.'
+        : `Counterexample: ${antisymViolations[0]}.`,
+    },
+    {
+      title: `Transitive: ${transitive ? 'Yes' : 'No'}`,
+      detail: transitive
+        ? 'Whenever (a, b) ∈ R and (b, c) ∈ R, the shortcut pair (a, c) ∈ R.'
+        : `Counterexample: ${missingTransitive[0]}.`,
+    },
+  ];
+
+  if (equivalenceClasses) {
+    steps.push({
+      title: 'Equivalence Relation & Partition Classes',
+      detail: 'R is Reflexive, Symmetric, and Transitive — therefore an Equivalence Relation.',
+      math: equivalenceClasses.join('   |   '),
+    });
+  } else if (isPartialOrder) {
+    steps.push({
+      title: 'Partial Order Relation (Poset)',
+      detail: 'R is Reflexive, Antisymmetric, and Transitive — therefore a Partial Order on S.',
+    });
+  }
+
+  const tags: string[] = [];
+  if (reflexive) tags.push('Reflexive');
+  if (irreflexive) tags.push('Irreflexive');
+  if (symmetric) tags.push('Symmetric');
+  if (antisymmetric) tags.push('Antisymmetric');
+  if (transitive) tags.push('Transitive');
+
+  const summaryClass = isEquivalence
+    ? 'Equivalence Relation'
+    : isPartialOrder
+      ? 'Partial Order'
+      : tags.length > 0
+        ? tags.join(', ')
+        : 'None of R/S/A/T hold';
+
+  return {
+    ok: true,
+    formula: 'Reflexive (xRx), Symmetric (xRy ⇒ yRx), Antisymmetric, Transitive',
+    steps,
+    finalAnswer: summaryClass,
+    domain,
+    pairs: uniquePairs,
+    reflexive,
+    irreflexive,
+    symmetric,
+    antisymmetric,
+    transitive,
+    isEquivalence,
+    isPartialOrder,
+    equivalenceClasses,
+  };
+}

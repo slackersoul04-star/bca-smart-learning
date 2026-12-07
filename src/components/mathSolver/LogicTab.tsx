@@ -1,0 +1,242 @@
+import { RotateCcw, Sparkles } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { solveLogicAndBoolean } from '../../lib/mathSolver/logicSolver';
+import { StepSolutionCard } from './StepSolutionCard';
+
+const LOGIC_EXAMPLES = [
+  { label: 'Contrapositive (Tautology)', expr: '(P -> Q) <-> (~Q -> ~P)' },
+  { label: 'Boolean SOP Simplify', expr: "A'B'C + A'BC + AB'C + ABC" },
+  { label: 'De Morgan Check', expr: '!(P && Q) <-> (!P || !Q)' },
+  { label: 'XOR Implication', expr: '(P ^ Q) -> (P || Q)' },
+];
+
+const OPERATOR_BUTTONS = ['AND', 'OR', 'NOT', 'XOR', '->', '<->', "'", '(', ')'];
+
+export function LogicTab() {
+  const [expression, setExpression] = useState(LOGIC_EXAMPLES[0].expr);
+  const [truthFormat, setTruthFormat] = useState<'TF' | '10'>('TF');
+  const [exampleIdx, setExampleIdx] = useState(0);
+
+  const result = useMemo(
+    () => solveLogicAndBoolean(expression, { truthFormat }),
+    [expression, truthFormat]
+  );
+
+  const handleLoadExample = () => {
+    const nextIdx = (exampleIdx + 1) % LOGIC_EXAMPLES.length;
+    setExampleIdx(nextIdx);
+    setExpression(LOGIC_EXAMPLES[nextIdx].expr);
+  };
+
+  const appendToken = (tok: string) => {
+    setExpression((prev) => {
+      const trimmed = prev.trimEnd();
+      if (!trimmed) return tok;
+      if (tok === "'" || tok === ')') return `${trimmed}${tok}`;
+      if (trimmed.endsWith('(')) return `${trimmed}${tok}`;
+      return `${trimmed} ${tok}`;
+    });
+  };
+
+  return (
+    <div className="lg:grid lg:grid-cols-12 lg:gap-5 lg:items-start space-y-4 lg:space-y-0">
+      {/* Input Column */}
+      <div className="lg:col-span-5 bg-white dark:bg-[#17243A] rounded-2xl p-4 border border-slate-200/80 dark:border-[#293950] shadow-xs space-y-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-[#F1F5F9]">
+              Logic &amp; Boolean Algebra
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-[#A7B4C7]">
+              Truth tables, tautology check &amp; expression simplifier
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleLoadExample}
+            className="min-h-[38px] px-3 rounded-xl bg-[#EBF1F9] dark:bg-[#19365F] text-[#0F2747] dark:text-[#73A8FF] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-blue-100 dark:hover:bg-[#22477B] active:scale-95 transition-all whitespace-nowrap shrink-0"
+          >
+            <Sparkles size={13} />
+            <span>Load Example</span>
+          </button>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="logic-expr-input"
+              className="text-xs font-semibold text-slate-700 dark:text-[#F1F5F9]"
+            >
+              Expression
+            </label>
+            <div className="inline-flex items-center rounded-lg bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] p-0.5">
+              {(['TF', '10'] as const).map((fmt) => (
+                <button
+                  key={fmt}
+                  type="button"
+                  onClick={() => setTruthFormat(fmt)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-mono-code font-bold transition-colors ${
+                    truthFormat === fmt
+                      ? 'bg-[#0F2747] dark:bg-[#19365F] text-white dark:text-[#73A8FF]'
+                      : 'text-slate-500 dark:text-[#A7B4C7]'
+                  }`}
+                >
+                  {fmt === 'TF' ? 'T / F' : '1 / 0'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <input
+            id="logic-expr-input"
+            type="text"
+            value={expression}
+            onChange={(e) => setExpression(e.target.value)}
+            placeholder="e.g. (P -> Q) <-> (~Q -> ~P) or A'B + AB'"
+            className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] font-mono-code text-sm text-slate-900 dark:text-[#F1F5F9] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F2747] dark:focus:ring-[#73A8FF] select-text"
+          />
+        </div>
+
+        {/* Quick Operator Keypad */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-[#A7B4C7]">
+              Quick Operators
+            </span>
+            <button
+              type="button"
+              onClick={() => setExpression('')}
+              className="text-[11px] font-semibold text-slate-500 dark:text-[#A7B4C7] hover:text-rose-600 inline-flex items-center gap-1"
+            >
+              <RotateCcw size={11} />
+              <span>Clear</span>
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {OPERATOR_BUTTONS.map((op) => (
+              <button
+                key={op}
+                type="button"
+                onClick={() => appendToken(op)}
+                className="min-h-[34px] px-2.5 rounded-lg bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200/80 dark:border-[#293950] font-mono-code text-xs font-semibold text-[#0F2747] dark:text-[#73A8FF] hover:bg-slate-100 dark:hover:bg-[#19365F] active:scale-95 transition-all"
+              >
+                {op}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Quick Presets */}
+        <div className="pt-1 border-t border-slate-100 dark:border-[#293950] flex flex-wrap gap-1.5">
+          {LOGIC_EXAMPLES.map((ex, i) => (
+            <button
+              key={ex.label}
+              type="button"
+              onClick={() => {
+                setExampleIdx(i);
+                setExpression(ex.expr);
+              }}
+              className="min-h-[32px] px-2.5 rounded-lg bg-slate-50 dark:bg-[#111C2E] border border-slate-200/70 dark:border-[#293950] text-[11px] font-medium text-slate-700 dark:text-[#A7B4C7] hover:text-[#0F2747] dark:hover:text-[#F1F5F9] whitespace-nowrap"
+            >
+              {ex.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Output Column */}
+      <div className="lg:col-span-7">
+        <StepSolutionCard
+          outcome={result}
+          extraContent={
+            result.ok && (
+              <div className="space-y-3.5">
+                {/* Summary Strip */}
+                <section className="bg-white dark:bg-[#17243A] rounded-2xl p-4 border border-slate-200/80 dark:border-[#293950] shadow-xs grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="rounded-xl p-3 bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200/70 dark:border-[#293950] space-y-0.5">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#A7B4C7]">
+                      Classification
+                    </p>
+                    <p className="text-sm font-bold text-[#0F2747] dark:text-[#73A8FF]">
+                      {result.classification}
+                    </p>
+                  </div>
+                  <div className="rounded-xl p-3 bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200/70 dark:border-[#293950] space-y-0.5">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#A7B4C7]">
+                      Simplified Boolean Form
+                    </p>
+                    <p className="font-mono-code text-sm font-bold text-[#0F2747] dark:text-[#73A8FF] break-words">
+                      {result.simplifiedSop}
+                    </p>
+                  </div>
+                </section>
+
+                {/* Truth Table */}
+                <section className="bg-white dark:bg-[#17243A] rounded-2xl border border-slate-200/80 dark:border-[#293950] shadow-xs overflow-hidden">
+                  <div className="px-4 py-2.5 bg-[#F6F8FC] dark:bg-[#111C2E] border-b border-slate-200/70 dark:border-[#293950] flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-[#0F2747] dark:text-[#F1F5F9]">
+                      Truth Table
+                    </span>
+                    <span className="font-mono-code text-slate-500 dark:text-[#A7B4C7] tabular-nums">
+                      {result.rows.length} rows
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-center border-collapse font-mono-code text-xs tabular-nums">
+                      <thead className="bg-[#0F2747] dark:bg-[#19365F] text-white">
+                        <tr>
+                          {result.headers.map((h, i) => (
+                            <th
+                              key={i}
+                              className="px-3 py-2 font-bold whitespace-nowrap border-b border-white/10"
+                            >
+                              {h}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-[#293950]">
+                        {result.rows.map((row, rIdx) => {
+                          const lastIdx = row.length - 1;
+                          return (
+                            <tr
+                              key={rIdx}
+                              className={
+                                rIdx % 2 === 0
+                                  ? 'bg-white dark:bg-[#111C2E]'
+                                  : 'bg-[#F8FAFC] dark:bg-[#17243A]'
+                              }
+                            >
+                              {row.map((cell, cIdx) => {
+                                const isOutput = cIdx === lastIdx;
+                                const isTrue = cell === 'T' || cell === '1';
+                                return (
+                                  <td
+                                    key={cIdx}
+                                    className={`px-3 py-2 ${
+                                      isOutput
+                                        ? isTrue
+                                          ? 'font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50/60 dark:bg-emerald-950/30'
+                                          : 'font-bold text-rose-700 dark:text-rose-300 bg-rose-50/40 dark:bg-rose-950/20'
+                                        : 'text-slate-700 dark:text-[#F1F5F9]'
+                                    }`}
+                                  >
+                                    {cell}
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              </div>
+            )
+          }
+        />
+      </div>
+    </div>
+  );
+}

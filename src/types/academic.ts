@@ -1,22 +1,5 @@
 export type TabId = 'home' | 'progress' | 'admin' | 'profile';
 
-export type AiStudyPreset =
-  | 'smart_notes'
-  | 'quiz_5'
-  | 'flashcards'
-  | 'question_bank';
-
-export interface TutorLaunchContext {
-  mode?: 'tutor' | 'math';
-  subjectId?: string;
-  unitId?: string;
-  topicId?: string;
-  initialPrompt?: string;
-  studyPreset?: AiStudyPreset;
-  autoSend?: boolean;
-  prefetchedSyllabusNotes?: string;
-}
-
 export type HomeOverlayView =
   | { type: 'none' }
   | { type: 'subjects' }
@@ -28,7 +11,7 @@ export type HomeOverlayView =
       initialMode?: QuizCategoryType;
     }
   | { type: 'practice' }
-  | { type: 'tutor'; context?: TutorLaunchContext }
+  | { type: 'math-solver'; subjectId?: string }
   | { type: 'python-lab' }
   | { type: 'saved' };
 

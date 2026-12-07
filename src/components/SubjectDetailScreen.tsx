@@ -123,10 +123,10 @@ export function SubjectDetailScreen({
               </span>
               <div className="min-w-0">
                 <p className="text-sm font-bold text-slate-900 dark:text-[#F1F5F9] truncate">
-                  Verified Math Solver
+                  Offline Math Solver
                 </p>
                 <p className="text-xs text-slate-500 dark:text-[#A7B4C7] truncate">
-                  Truth tables, sets, matrices, vectors &amp; combinatorics
+                  Logic, sets, matrices, combinatorics, graphs &amp; calculus
                 </p>
               </div>
             </div>

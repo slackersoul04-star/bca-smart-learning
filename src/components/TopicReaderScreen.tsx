@@ -3,7 +3,6 @@ import {
   ArrowRight,
   Bookmark,
   BookOpen,
-  BookOpenCheck,
   BookOpenText,
   Calendar,
   Check,
@@ -15,14 +14,11 @@ import {
   Download,
   Flag,
   Highlighter,
-  Layers,
   Lightbulb,
-  ListChecks,
   ListTree,
   RotateCcw,
   Search,
   Share2,
-  Sparkles,
   WifiOff,
   X,
   XCircle,
@@ -33,7 +29,6 @@ import {
   useTopicQuestions,
 } from '../hooks/useAcademicData';
 import type {
-  AiStudyPreset,
   OfflineNoteRecord,
   QuestionOptionKey,
   ReaderFontSize,
@@ -81,14 +76,6 @@ interface TopicReaderScreenProps {
   onRemoveOfflineNote: () => void;
   onAddHighlight: (text: string) => boolean;
   onRecordStudySeconds: (seconds: number) => void;
-  onAskAi: (
-    selectedSnippet?: string,
-    options?: {
-      studyPreset?: AiStudyPreset;
-      autoSend?: boolean;
-      prefetchedSyllabusNotes?: string;
-    }
-  ) => void;
   onMarkCompleted: () => Promise<{ error: string | null }>;
   onOpenPrevTopic: (topic: Topic) => void;
   onOpenNextTopic: (topic: Topic) => void;
@@ -143,7 +130,6 @@ export function TopicReaderScreen({
   onRemoveOfflineNote,
   onAddHighlight,
   onRecordStudySeconds,
-  onAskAi,
   onMarkCompleted,
   onOpenPrevTopic,
   onOpenNextTopic,
@@ -368,14 +354,6 @@ export function TopicReaderScreen({
     } else if (!selection) {
       setSelectedTextDraft(null);
     }
-  };
-
-  const handleAskAiAboutSelection = (snippet: string) => {
-    const cleaned = snippet.trim();
-    if (!cleaned) return;
-    setSelectedTextDraft(null);
-    window.getSelection()?.removeAllRanges();
-    onAskAi(`Explain this excerpt from the notes:\n"${cleaned}"`);
   };
 
   const handleScrollToHeading = (headingId: string) => {
@@ -610,119 +588,7 @@ export function TopicReaderScreen({
             <Highlighter size={14} />
             <span>{highlightMode ? 'Tap to Save' : 'Highlight'}</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => onAskAi()}
-            className="min-h-[38px] px-3 rounded-xl border bg-violet-50 dark:bg-[#19365F] border-violet-200 dark:border-[#293950] text-xs font-semibold text-violet-700 dark:text-[#73A8FF] hover:bg-violet-100 dark:hover:bg-[#22477B] inline-flex items-center gap-1.5 transition-all active:scale-95 whitespace-nowrap shrink-0"
-          >
-            <Sparkles size={14} />
-            <span>Ask AI</span>
-          </button>
         </div>
-
-        {/* One-Tap AI Study Kit: Smart Notes, 5-Question Quiz, Flashcards, Question Bank */}
-        {!readingMode && (
-          <section
-            aria-label="One-tap AI study tools"
-            className="rounded-2xl p-2.5 bg-white dark:bg-[#17243A] border border-slate-200/80 dark:border-[#293950] shadow-xs space-y-2 select-none"
-          >
-            <div className="flex items-center justify-between px-1">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#0F2747] dark:text-[#73A8FF]">
-                <Sparkles size={12} />
-                <span>One-Tap AI Study Kit</span>
-              </span>
-              <span className="text-[11px] font-medium text-slate-400 dark:text-[#A7B4C7]">
-                Grounded in this topic
-              </span>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              <button
-                type="button"
-                onClick={() =>
-                  onAskAi(
-                    `Generate Smart Notes for "${topic.title}" (${subject.code} · Unit ${unit.unit_number}).`,
-                    {
-                      studyPreset: 'smart_notes',
-                      autoSend: true,
-                      prefetchedSyllabusNotes: resolvedMarkdown || undefined,
-                    }
-                  )
-                }
-                className="min-h-[40px] px-2.5 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200/80 dark:border-[#293950] hover:bg-blue-50 dark:hover:bg-[#19365F] text-xs font-semibold text-[#0F2747] dark:text-[#F1F5F9] inline-flex items-center justify-center gap-1.5 transition-all active:scale-95 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2747] dark:focus-visible:ring-[#73A8FF]"
-              >
-                <Sparkles
-                  size={14}
-                  className="text-blue-600 dark:text-[#73A8FF] shrink-0"
-                />
-                <span>Smart Notes</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  onAskAi(
-                    `Generate a 5-question MCQ quiz on "${topic.title}" (${subject.code} · Unit ${unit.unit_number}).`,
-                    {
-                      studyPreset: 'quiz_5',
-                      autoSend: true,
-                      prefetchedSyllabusNotes: resolvedMarkdown || undefined,
-                    }
-                  )
-                }
-                className="min-h-[40px] px-2.5 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200/80 dark:border-[#293950] hover:bg-emerald-50 dark:hover:bg-[#19365F] text-xs font-semibold text-[#0F2747] dark:text-[#F1F5F9] inline-flex items-center justify-center gap-1.5 transition-all active:scale-95 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2747] dark:focus-visible:ring-[#73A8FF]"
-              >
-                <ListChecks
-                  size={14}
-                  className="text-emerald-600 dark:text-emerald-400 shrink-0"
-                />
-                <span>5-Question Quiz</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  onAskAi(
-                    `Create active-recall flashcards for "${topic.title}" (${subject.code} · Unit ${unit.unit_number}).`,
-                    {
-                      studyPreset: 'flashcards',
-                      autoSend: true,
-                      prefetchedSyllabusNotes: resolvedMarkdown || undefined,
-                    }
-                  )
-                }
-                className="min-h-[40px] px-2.5 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200/80 dark:border-[#293950] hover:bg-amber-50 dark:hover:bg-[#19365F] text-xs font-semibold text-[#0F2747] dark:text-[#F1F5F9] inline-flex items-center justify-center gap-1.5 transition-all active:scale-95 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2747] dark:focus-visible:ring-[#73A8FF]"
-              >
-                <Layers
-                  size={14}
-                  className="text-amber-600 dark:text-amber-400 shrink-0"
-                />
-                <span>Flashcards</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  onAskAi(
-                    `Generate an FWU exam Question Bank (1, 5, and 10 marks) for "${topic.title}" (${subject.code} · Unit ${unit.unit_number}).`,
-                    {
-                      studyPreset: 'question_bank',
-                      autoSend: true,
-                      prefetchedSyllabusNotes: resolvedMarkdown || undefined,
-                    }
-                  )
-                }
-                className="min-h-[40px] px-2.5 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200/80 dark:border-[#293950] hover:bg-violet-50 dark:hover:bg-[#19365F] text-xs font-semibold text-[#0F2747] dark:text-[#F1F5F9] inline-flex items-center justify-center gap-1.5 transition-all active:scale-95 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2747] dark:focus-visible:ring-[#73A8FF]"
-              >
-                <BookOpenCheck
-                  size={14}
-                  className="text-violet-600 dark:text-[#73A8FF] shrink-0"
-                />
-                <span>Question Bank</span>
-              </button>
-            </div>
-          </section>
-        )}
 
         {/* Inline Search Bar */}
         {searchOpen && (
@@ -777,7 +643,7 @@ export function TopicReaderScreen({
           </div>
         )}
 
-        {/* Selection-Based Floating Ask AI + Save Highlight Bar */}
+        {/* Selection-Based Floating Save Highlight Bar */}
         {selectedTextDraft && !highlightMode && (
           <div className="fixed bottom-20 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-lg z-30 rounded-2xl p-3 bg-white/95 dark:bg-[#17243A]/95 backdrop-blur-md border border-slate-200 dark:border-[#293950] shadow-xl shadow-slate-900/15 space-y-2.5">
             <div className="flex items-start justify-between gap-2">
@@ -796,16 +662,8 @@ export function TopicReaderScreen({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => handleAskAiAboutSelection(selectedTextDraft)}
-                className="flex-1 min-h-[36px] px-3 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-[#19365F] dark:hover:bg-[#22477B] dark:border dark:border-[#3A5A8C] text-white dark:text-[#73A8FF] text-xs font-bold inline-flex items-center justify-center gap-1.5 active:scale-95 transition-all"
-              >
-                <Sparkles size={13} />
-                <span>Ask AI</span>
-              </button>
-              <button
-                type="button"
                 onClick={() => handleSaveHighlightText(selectedTextDraft)}
-                className="flex-1 min-h-[36px] px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 active:scale-95 transition-all"
+                className="w-full min-h-[36px] px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 active:scale-95 transition-all"
               >
                 <Highlighter size={13} />
                 <span>Save Highlight</span>

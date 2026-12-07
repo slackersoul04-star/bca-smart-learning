@@ -10,9 +10,7 @@ import {
   Loader2,
   Play,
   RotateCcw,
-  Sparkles,
   Terminal,
-  Wrench,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { runFallbackPython } from '../lib/pythonFallback';
@@ -255,13 +253,6 @@ function extractLineNumber(errorText: string): number | null {
   return Number.isFinite(last) ? last : null;
 }
 
-interface AiErrorExplanation {
-  whatWentWrong: string;
-  howToFix: string;
-  correctedCode: string;
-  conceptTip: string;
-}
-
 interface PythonLabScreenProps {
   onBack: () => void;
 }
@@ -286,12 +277,6 @@ export function PythonLabScreen({ onBack }: PythonLabScreenProps) {
     null
   );
   const [copiedCode, setCopiedCode] = useState(false);
-
-  const [explaining, setExplaining] = useState(false);
-  const [explainError, setExplainError] = useState<string | null>(null);
-  const [aiExplanation, setAiExplanation] = useState<AiErrorExplanation | null>(
-    null
-  );
 
   // Preload Pyodide gently when entering Playground if online
   useEffect(() => {
@@ -322,8 +307,6 @@ export function PythonLabScreen({ onBack }: PythonLabScreenProps) {
     setStdout('');
     setRunError(null);
     setErrorLine(null);
-    setAiExplanation(null);
-    setExplainError(null);
     setActiveTab('playground');
   };
 
@@ -333,8 +316,6 @@ export function PythonLabScreen({ onBack }: PythonLabScreenProps) {
     setStdout('');
     setRunError(null);
     setErrorLine(null);
-    setAiExplanation(null);
-    setExplainError(null);
 
     const canTryPyodide =
       typeof navigator === 'undefined' ? true : navigator.onLine;
@@ -412,61 +393,6 @@ builtins.input = _bca_input
     setErrorLine(fallback.errorLine);
     setLastEngine('offline-fallback');
     setRunning(false);
-  };
-
-  const handleExplainErrorWithAi = async () => {
-    if (!runError || explaining) return;
-    setExplaining(true);
-    setExplainError(null);
-
-    try {
-      const response = await fetch('/api/ai/explain-python-error', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          code,
-          errorMessage: runError,
-          exerciseTitle: activeExercise?.title,
-        }),
-      });
-
-      const rawBody = await response.text().catch(() => '');
-      let data: Partial<AiErrorExplanation> & { error?: string } = {};
-      try {
-        data = JSON.parse(rawBody) as Partial<AiErrorExplanation> & {
-          error?: string;
-        };
-      } catch {
-        // Non-JSON response
-      }
-
-      if (!response.ok || data.error) {
-        const errText =
-          data.error ||
-          rawBody.trim().replace(/\s+/g, ' ').slice(0, 220) ||
-          'Could not generate an AI explanation right now.';
-        setExplainError(
-          /^HTTP \d{3}\b/.test(errText)
-            ? errText
-            : `HTTP ${response.status}: ${errText}`
-        );
-      } else {
-        setAiExplanation({
-          whatWentWrong: data.whatWentWrong || '',
-          howToFix: data.howToFix || '',
-          correctedCode: data.correctedCode || code,
-          conceptTip: data.conceptTip || '',
-        });
-      }
-    } catch (err) {
-      setExplainError(
-        err instanceof Error
-          ? err.message
-          : 'Network error while requesting AI explanation. Ensure you are online.'
-      );
-    } finally {
-      setExplaining(false);
-    }
   };
 
   const handleCopyCode = async () => {
@@ -824,7 +750,7 @@ builtins.input = _bca_input
               </pre>
             </section>
 
-            {/* Syntax / Runtime Error Panel + "Explain Error with AI" */}
+            {/* Syntax / Runtime Error Panel */}
             {runError && (
               <section
                 role="alert"
@@ -849,79 +775,6 @@ builtins.input = _bca_input
                 <pre className="font-mono-code text-xs text-rose-700 dark:text-rose-200 whitespace-pre-wrap break-words select-text">
                   {runError}
                 </pre>
-
-                <button
-                  type="button"
-                  disabled={explaining}
-                  onClick={() => void handleExplainErrorWithAi()}
-                  className="w-full min-h-[44px] rounded-xl bg-[#0F2747] dark:bg-[#19365F] text-white dark:text-[#F1F5F9] dark:border dark:border-[#335688] text-xs font-bold flex items-center justify-center gap-2 hover:bg-[#163661] dark:hover:bg-[#22477B] active:scale-[0.98] transition-all disabled:opacity-55"
-                >
-                  {explaining ? (
-                    <Loader2 size={15} className="animate-spin" />
-                  ) : (
-                    <Sparkles size={15} />
-                  )}
-                  <span>
-                    {explaining
-                      ? 'Analyzing Error with AI...'
-                      : 'Explain Error with AI'}
-                  </span>
-                </button>
-
-                {explainError && (
-                  <p className="text-xs text-rose-700 dark:text-rose-300">
-                    {explainError}
-                  </p>
-                )}
-
-                {aiExplanation && (
-                  <div className="rounded-2xl p-4 bg-white dark:bg-[#17243A] border border-slate-200 dark:border-[#293950] space-y-3">
-                    <div className="space-y-1">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
-                        What Went Wrong
-                      </p>
-                      <p className="text-xs sm:text-sm text-slate-700 dark:text-[#F1F5F9] leading-relaxed">
-                        {aiExplanation.whatWentWrong}
-                      </p>
-                    </div>
-
-                    {aiExplanation.howToFix && (
-                      <div className="space-y-1">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                          How to Fix
-                        </p>
-                        <p className="text-xs sm:text-sm text-slate-700 dark:text-[#F1F5F9] leading-relaxed">
-                          {aiExplanation.howToFix}
-                        </p>
-                      </div>
-                    )}
-
-                    {aiExplanation.conceptTip && (
-                      <p className="rounded-xl p-2.5 bg-[#F6F8FC] dark:bg-[#111C2E] border border-transparent dark:border-[#293950] text-xs text-slate-600 dark:text-[#A7B4C7]">
-                        <strong className="text-[#0F2747] dark:text-[#73A8FF]">
-                          Tip:{' '}
-                        </strong>
-                        {aiExplanation.conceptTip}
-                      </p>
-                    )}
-
-                    {aiExplanation.correctedCode && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCode(aiExplanation.correctedCode);
-                          setRunError(null);
-                          setErrorLine(null);
-                          setAiExplanation(null);
-                        }}
-                        className="w-full min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98]"
-                      >
-                        <Wrench size={14} />
-                        <span>Apply Fix to Editor</span>
-                      </button>
-                    )}
-                  </div>
-                )}
               </section>
             )}
           </div>
