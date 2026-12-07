@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Send,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { logAuditAction, normalizeSupabaseError } from '../hooks/useAcademicData';
@@ -81,6 +82,10 @@ export function AdminReviewQueue({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [commentById, setCommentById] = useState<Record<string, string>>({});
   const [actingKey, setActingKey] = useState<string | null>(null);
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<{
+    version: ContentVersion;
+    topicTitle: string;
+  } | null>(null);
 
   const subjectMap = useMemo(
     () => new Map(subjects.map((s) => [s.id, s])),
@@ -248,6 +253,48 @@ export function AdminReviewQueue({
     onFeedback({ type: 'success', message: statusText });
   };
 
+  const handleDeletePendingVersion = async () => {
+    if (!confirmDeleteTarget) return;
+    const { version } = confirmDeleteTarget;
+    if (version.status.toLowerCase() === 'published') {
+      setConfirmDeleteTarget(null);
+      return;
+    }
+
+    setActingKey(`${version.id}:delete`);
+    onFeedback(null);
+
+    await supabase
+      .from('content_reviews')
+      .delete()
+      .eq('content_version_id', version.id);
+
+    const { error: deleteError } = await supabase
+      .from('content_versions')
+      .delete()
+      .eq('id', version.id);
+
+    if (deleteError) {
+      onFeedback({
+        type: 'error',
+        message: normalizeSupabaseError(deleteError).message,
+      });
+      setActingKey(null);
+      return;
+    }
+
+    if (expandedId === version.id) {
+      setExpandedId(null);
+    }
+    setConfirmDeleteTarget(null);
+    await Promise.all([onRefresh(), onRefreshSyllabus()]);
+    setActingKey(null);
+    onFeedback({
+      type: 'success',
+      message: `Deleted pending note v${version.version_number}.`,
+    });
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
@@ -357,7 +404,7 @@ export function AdminReviewQueue({
                   <ContentVersionStatusBadge status={version.status} />
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() =>
@@ -365,7 +412,7 @@ export function AdminReviewQueue({
                         prev === version.id ? null : version.id
                       )
                     }
-                    className="flex-1 min-h-[38px] px-3 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-transparent dark:border-[#293950] text-xs font-semibold text-[#0F2747] dark:text-[#73A8FF] inline-flex items-center justify-center gap-1.5 hover:bg-slate-100 dark:hover:bg-[#19365F] transition-colors"
+                    className="flex-1 min-w-[130px] min-h-[38px] px-3 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-transparent dark:border-[#293950] text-xs font-semibold text-[#0F2747] dark:text-[#73A8FF] inline-flex items-center justify-center gap-1.5 hover:bg-slate-100 dark:hover:bg-[#19365F] transition-colors"
                   >
                     <Eye size={14} />
                     <span>{isExpanded ? 'Hide Content' : 'Inspect & Review'}</span>
@@ -383,6 +430,21 @@ export function AdminReviewQueue({
                       <span>Edit</span>
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    disabled={isActing}
+                    onClick={() =>
+                      setConfirmDeleteTarget({
+                        version,
+                        topicTitle: topic?.title ?? 'Untitled Topic',
+                      })
+                    }
+                    className="min-h-[38px] px-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center gap-1.5 hover:bg-rose-100 dark:hover:bg-rose-950 active:scale-95 transition-all disabled:opacity-50"
+                  >
+                    <Trash2 size={13} />
+                    <span>Delete / Reject</span>
+                  </button>
                 </div>
 
                 {isExpanded && (
@@ -519,6 +581,63 @@ export function AdminReviewQueue({
               </section>
             );
           })}
+        </div>
+      )}
+
+      {confirmDeleteTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="review-delete-modal-title"
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm bg-white dark:bg-[#17243A] rounded-3xl p-5 border border-slate-200 dark:border-[#293950] shadow-xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="h-10 w-10 rounded-2xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                <Trash2 size={19} />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <h2
+                  id="review-delete-modal-title"
+                  className="font-display text-base font-bold text-slate-900 dark:text-[#F1F5F9]"
+                >
+                  Delete / Reject Note?
+                </h2>
+                <p className="text-xs text-slate-600 dark:text-[#A7B4C7] leading-relaxed">
+                  Permanently delete pending{' '}
+                  <span className="font-mono-code font-semibold text-slate-900 dark:text-[#F1F5F9]">
+                    v{confirmDeleteTarget.version.version_number}
+                  </span>{' '}
+                  of{' '}
+                  <span className="font-semibold text-slate-900 dark:text-[#F1F5F9]">
+                    &ldquo;{confirmDeleteTarget.topicTitle}&rdquo;
+                  </span>{' '}
+                  from Supabase before publishing?
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={actingKey === `${confirmDeleteTarget.version.id}:delete`}
+                onClick={() => setConfirmDeleteTarget(null)}
+                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-[#293950] bg-white dark:bg-[#111C2E] text-xs font-semibold text-slate-700 dark:text-[#F1F5F9] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={actingKey === `${confirmDeleteTarget.version.id}:delete`}
+                onClick={() => void handleDeletePendingVersion()}
+                className="min-h-[42px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50"
+              >
+                {actingKey === `${confirmDeleteTarget.version.id}:delete`
+                  ? 'Deleting...'
+                  : 'Delete / Reject'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

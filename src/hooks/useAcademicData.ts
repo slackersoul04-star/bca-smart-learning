@@ -15,7 +15,11 @@ import type {
   FlashcardReviewStatus,
   HighlightedDefinition,
   OfflineNoteRecord,
+  QuestionBookEntry,
+  QuestionOptionKey,
   QuizAttempt,
+  QuizCategoryType,
+  QuizItem,
   ReaderFontSize,
   StudentSettings,
   StudyFile,
@@ -1972,6 +1976,7 @@ export function useTopicContentHistory(topicId: string | null) {
   const [reviewsByVersionId, setReviewsByVersionId] = useState<
     Record<string, ContentReview[]>
   >({});
+  const [loadedTopicId, setLoadedTopicId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<SupabaseQueryError | null>(null);
 
@@ -1979,12 +1984,15 @@ export function useTopicContentHistory(topicId: string | null) {
     if (!topicId) {
       setVersions([]);
       setReviewsByVersionId({});
+      setLoadedTopicId(null);
       setLoading(false);
       return;
     }
 
     setLoading(true);
     setError(null);
+    setVersions([]);
+    setReviewsByVersionId({});
 
     const { data, error: queryError } = await supabase
       .from('content_versions')
@@ -1996,12 +2004,14 @@ export function useTopicContentHistory(topicId: string | null) {
       setError(normalizeSupabaseError(queryError));
       setVersions([]);
       setReviewsByVersionId({});
+      setLoadedTopicId(topicId);
       setLoading(false);
       return;
     }
 
     const versionRows = (data as ContentVersion[]) ?? [];
     setVersions(versionRows);
+    setLoadedTopicId(topicId);
 
     const versionIds = versionRows.map((v) => v.id);
     if (versionIds.length > 0) {
@@ -2024,7 +2034,15 @@ export function useTopicContentHistory(topicId: string | null) {
     refetch();
   }, [refetch]);
 
-  return { versions, reviewsByVersionId, loading, error, refetch };
+  const isSyncedTopic = Boolean(topicId && loadedTopicId === topicId);
+
+  return {
+    versions: isSyncedTopic ? versions : [],
+    reviewsByVersionId: isSyncedTopic ? reviewsByVersionId : {},
+    loading: loading || Boolean(topicId && loadedTopicId !== topicId),
+    error,
+    refetch,
+  };
 }
 
 export function useReviewQueue(enabled = true) {
@@ -2172,5 +2190,201 @@ export function useAuditLogs(enabled = true) {
 
   return { logs, loading, error, refetch };
 }
+
+function mapQuestionBookRow(row: Record<string, unknown>): QuestionBookEntry {
+  return {
+    id: String(row.id ?? ''),
+    subject_id: String(row.subject_id ?? ''),
+    unit_id: row.unit_id ? String(row.unit_id) : null,
+    question: String(row.question ?? row.question_text ?? '').trim(),
+    answer: String(
+      row.answer ?? row.answer_text ?? row.model_answer ?? ''
+    ).trim(),
+    marks: typeof row.marks === 'number' ? row.marks : null,
+    importance: typeof row.importance === 'string' ? row.importance : null,
+    created_at: typeof row.created_at === 'string' ? row.created_at : null,
+  };
+}
+
+export function useQuestionBook(
+  subjectId: string | null,
+  unitId: string | null = null
+) {
+  const [entries, setEntries] = useState<QuestionBookEntry[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<SupabaseQueryError | null>(null);
+
+  const refetch = useCallback(async () => {
+    if (!subjectId) {
+      setEntries([]);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    let query = supabase
+      .from('question_book')
+      .select('*')
+      .eq('subject_id', subjectId);
+
+    if (unitId) {
+      query = query.eq('unit_id', unitId);
+    }
+
+    const { data, error: queryError } = await query.order('created_at', {
+      ascending: false,
+    });
+
+    if (queryError) {
+      setError(normalizeSupabaseError(queryError));
+      setEntries([]);
+    } else {
+      const mapped = ((data as Record<string, unknown>[]) ?? [])
+        .map(mapQuestionBookRow)
+        .filter((item) => item.id && item.question);
+      setEntries(mapped);
+    }
+
+    setLoading(false);
+  }, [subjectId, unitId]);
+
+  useEffect(() => {
+    refetch();
+  }, [refetch]);
+
+  return { entries, loading, error, refetch };
+}
+
+export function normalizeQuizType(raw: unknown): QuizCategoryType {
+  const val = String(raw ?? '')
+    .trim()
+    .toLowerCase();
+  if (val.includes('test') && !val.includes('mock')) {
+    return 'unit_test';
+  }
+  if (val.includes('mock')) {
+    return 'mock_test';
+  }
+  return 'unit_mcq';
+}
+
+function normalizeOptionKey(raw: unknown): QuestionOptionKey | null {
+  const upper = String(raw ?? '')
+    .trim()
+    .toUpperCase();
+  if (upper === 'A' || upper === 'B' || upper === 'C' || upper === 'D') {
+    return upper;
+  }
+  return null;
+}
+
+function mapQuizRow(row: Record<string, unknown>): QuizItem {
+  const rawType = row.quiz_type ?? row.type ?? row.category ?? 'unit_mcq';
+  const parsedMarks = Number(row.marks);
+
+  return {
+    id: String(row.id ?? ''),
+    subject_id: String(row.subject_id ?? ''),
+    unit_id: row.unit_id ? String(row.unit_id) : null,
+    quiz_type: normalizeQuizType(rawType),
+    question_text: String(row.question_text ?? row.question ?? '').trim(),
+    option_a: row.option_a != null ? String(row.option_a) : null,
+    option_b: row.option_b != null ? String(row.option_b) : null,
+    option_c: row.option_c != null ? String(row.option_c) : null,
+    option_d: row.option_d != null ? String(row.option_d) : null,
+    correct_option: normalizeOptionKey(row.correct_option),
+    explanation: row.explanation != null ? String(row.explanation) : null,
+    model_answer:
+      row.model_answer != null
+        ? String(row.model_answer)
+        : row.explanation != null
+          ? String(row.explanation)
+          : null,
+    marks:
+      Number.isFinite(parsedMarks) && parsedMarks > 0 ? parsedMarks : 1,
+    created_at: typeof row.created_at === 'string' ? row.created_at : null,
+  };
+}
+
+export interface UseQuizzesParams {
+  subjectId?: string | null;
+  unitId?: string | null;
+  quizType?: QuizCategoryType | 'all_mcqs' | null;
+  enabled?: boolean;
+}
+
+export function useQuizzes({
+  subjectId = null,
+  unitId = null,
+  quizType = null,
+  enabled = true,
+}: UseQuizzesParams) {
+  const [quizzes, setQuizzes] = useState<QuizItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<SupabaseQueryError | null>(null);
+
+  const refetch = useCallback(async () => {
+    if (!enabled) {
+      setQuizzes([]);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    let query = supabase.from('quizzes').select('*');
+
+    if (subjectId) {
+      query = query.eq('subject_id', subjectId);
+    }
+
+    if (unitId && quizType !== 'all_mcqs' && quizType !== 'mock_test') {
+      query = query.eq('unit_id', unitId);
+    }
+
+    const { data, error: queryError } = await query.order('created_at', {
+      ascending: true,
+    });
+
+    if (queryError) {
+      setError(normalizeSupabaseError(queryError));
+      setQuizzes([]);
+      setLoading(false);
+      return;
+    }
+
+    const mapped = ((data as Record<string, unknown>[]) ?? [])
+      .map(mapQuizRow)
+      .filter((item) => item.id && item.question_text);
+
+    const filtered = mapped.filter((item) => {
+      if (quizType === 'all_mcqs') {
+        return (
+          item.quiz_type === 'unit_mcq' || item.quiz_type === 'mock_test'
+        );
+      }
+      if (quizType) {
+        return item.quiz_type === quizType;
+      }
+      return true;
+    });
+
+    setQuizzes(filtered);
+    setLoading(false);
+  }, [enabled, quizType, subjectId, unitId]);
+
+  useEffect(() => {
+    refetch();
+  }, [refetch]);
+
+  return { quizzes, loading, error, refetch };
+}
+
+
 
 

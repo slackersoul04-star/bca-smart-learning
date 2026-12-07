@@ -1,16 +1,32 @@
 export type TabId = 'home' | 'progress' | 'admin' | 'profile';
 
+export type AiStudyPreset =
+  | 'smart_notes'
+  | 'quiz_5'
+  | 'flashcards'
+  | 'question_bank';
+
 export interface TutorLaunchContext {
   mode?: 'tutor' | 'math';
   subjectId?: string;
   unitId?: string;
   topicId?: string;
   initialPrompt?: string;
+  studyPreset?: AiStudyPreset;
+  autoSend?: boolean;
+  prefetchedSyllabusNotes?: string;
 }
 
 export type HomeOverlayView =
   | { type: 'none' }
   | { type: 'subjects' }
+  | { type: 'question-book' }
+  | {
+      type: 'practice-tests';
+      subjectId?: string;
+      unitId?: string;
+      initialMode?: QuizCategoryType;
+    }
   | { type: 'practice' }
   | { type: 'tutor'; context?: TutorLaunchContext }
   | { type: 'python-lab' }
@@ -259,5 +275,36 @@ export interface AuditLogEntry {
   details: Record<string, unknown> | null;
   created_at: string;
 }
+
+export interface QuestionBookEntry {
+  id: string;
+  subject_id: string;
+  unit_id: string | null;
+  question: string;
+  answer: string;
+  marks?: number | null;
+  importance?: string | null;
+  created_at?: string | null;
+}
+
+export type QuizCategoryType = 'unit_mcq' | 'unit_test' | 'mock_test';
+
+export interface QuizItem {
+  id: string;
+  subject_id: string;
+  unit_id: string | null;
+  quiz_type: QuizCategoryType;
+  question_text: string;
+  option_a: string | null;
+  option_b: string | null;
+  option_c: string | null;
+  option_d: string | null;
+  correct_option: QuestionOptionKey | null;
+  explanation?: string | null;
+  model_answer?: string | null;
+  marks: number;
+  created_at?: string | null;
+}
+
 
 

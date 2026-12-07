@@ -1,4 +1,10 @@
-import { ArrowLeft, Award, CheckCircle2, ChevronRight } from 'lucide-react';
+import {
+  ArrowLeft,
+  Award,
+  CheckCircle2,
+  ChevronRight,
+  ClipboardCheck,
+} from 'lucide-react';
 import {
   getTopicMasteryStatus,
   useStudyFiles,
@@ -22,6 +28,7 @@ interface UnitReaderScreenProps {
   quizAttempts: QuizAttempt[];
   onBack: () => void;
   onSelectTopic: (topic: Topic, allTopics: Topic[]) => void;
+  onOpenPracticeTests?: () => void;
 }
 
 export function UnitReaderScreen({
@@ -32,6 +39,7 @@ export function UnitReaderScreen({
   quizAttempts,
   onBack,
   onSelectTopic,
+  onOpenPracticeTests,
 }: UnitReaderScreenProps) {
   const { topics, loading, error, refetch } = useTopics(unit.id);
   const {
@@ -73,6 +81,32 @@ export function UnitReaderScreen({
             {unit.title}
           </h2>
         </section>
+
+        {onOpenPracticeTests && (
+          <button
+            type="button"
+            onClick={onOpenPracticeTests}
+            className="w-full min-h-[54px] rounded-2xl px-4 py-3 bg-white dark:bg-[#17243A] border border-emerald-200/80 dark:border-[#293950] shadow-sm flex items-center justify-between gap-3 active:scale-[0.98] transition-all"
+          >
+            <div className="flex items-center gap-3 min-w-0 text-left">
+              <span className="h-10 w-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                <ClipboardCheck size={19} />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-slate-900 dark:text-[#F1F5F9] truncate">
+                  Practice &amp; Tests
+                </p>
+                <p className="text-xs text-slate-500 dark:text-[#A7B4C7] truncate">
+                  Unit MCQ Quiz, Test Paper &amp; Mock Test
+                </p>
+              </div>
+            </div>
+            <ChevronRight
+              size={18}
+              className="text-slate-400 dark:text-[#A7B4C7] shrink-0"
+            />
+          </button>
+        )}
 
         {/* Topics Ordered by order_index */}
         {loading ? (

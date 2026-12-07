@@ -430,13 +430,25 @@ builtins.input = _bca_input
         }),
       });
 
-      const data = (await response.json()) as Partial<AiErrorExplanation> & {
-        error?: string;
-      };
+      const rawBody = await response.text().catch(() => '');
+      let data: Partial<AiErrorExplanation> & { error?: string } = {};
+      try {
+        data = JSON.parse(rawBody) as Partial<AiErrorExplanation> & {
+          error?: string;
+        };
+      } catch {
+        // Non-JSON response
+      }
 
       if (!response.ok || data.error) {
+        const errText =
+          data.error ||
+          rawBody.trim().replace(/\s+/g, ' ').slice(0, 220) ||
+          'Could not generate an AI explanation right now.';
         setExplainError(
-          data.error || 'Could not generate an AI explanation right now.'
+          /^HTTP \d{3}\b/.test(errText)
+            ? errText
+            : `HTTP ${response.status}: ${errText}`
         );
       } else {
         setAiExplanation({
@@ -446,9 +458,11 @@ builtins.input = _bca_input
           conceptTip: data.conceptTip || '',
         });
       }
-    } catch {
+    } catch (err) {
       setExplainError(
-        'Network error while requesting AI explanation. Ensure you are online.'
+        err instanceof Error
+          ? err.message
+          : 'Network error while requesting AI explanation. Ensure you are online.'
       );
     } finally {
       setExplaining(false);

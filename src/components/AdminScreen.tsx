@@ -2,6 +2,7 @@ import {
   AlertCircle,
   ArrowLeft,
   BookOpen,
+  BookOpenCheck,
   Calendar,
   CheckCircle2,
   ClipboardList,
@@ -11,6 +12,7 @@ import {
   FileEdit,
   Flag,
   FolderUp,
+  GraduationCap,
   History,
   Layers,
   MessageSquare,
@@ -19,6 +21,7 @@ import {
   RotateCcw,
   Send,
   ShieldCheck,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -40,7 +43,9 @@ import {
 import type { Subject, Topic, Unit, UserProfile } from '../types/academic';
 import { AdminAuditLogs } from './AdminAuditLogs';
 import { AdminFileManager } from './AdminFileManager';
+import { AdminQuestionBookManager } from './AdminQuestionBookManager';
 import { AdminQuestionManager } from './AdminQuestionManager';
+import { AdminQuizManager } from './AdminQuizManager';
 import { AdminReportsInbox } from './AdminReportsInbox';
 import { AdminReviewQueue } from './AdminReviewQueue';
 import { ContentVersionStatusBadge } from './ContentVersionStatusBadge';
@@ -63,6 +68,8 @@ type AdminView =
   | 'structure'
   | 'notes'
   | 'questions'
+  | 'quizzes'
+  | 'question_book'
   | 'files'
   | 'overview';
 
@@ -149,7 +156,19 @@ export function AdminScreen({
   const [previewHistoryVersionId, setPreviewHistoryVersionId] = useState<
     string | null
   >(null);
+  const [addingInlineTopic, setAddingInlineTopic] = useState(false);
+  const [inlineTopicTitle, setInlineTopicTitle] = useState('');
+  const [creatingInlineTopic, setCreatingInlineTopic] = useState(false);
   const [updatingRoleId, setUpdatingRoleId] = useState<string | null>(null);
+  const [confirmDeleteTopic, setConfirmDeleteTopic] = useState<Topic | null>(
+    null
+  );
+  const [deletingTopic, setDeletingTopic] = useState(false);
+  const [confirmDeleteVersion, setConfirmDeleteVersion] = useState<{
+    id: string;
+    versionNumber: number;
+  } | null>(null);
+  const [deletingVersion, setDeletingVersion] = useState(false);
 
   const {
     versions: topicVersions,
@@ -171,8 +190,12 @@ export function AdminScreen({
     }
   }, [orderedSubjects, selectedSubjectId]);
 
-  const subjectUnits = snapshot.units.filter(
-    (u) => u.subject_id === selectedSubjectId
+  const subjectUnits = useMemo(
+    () =>
+      snapshot.units
+        .filter((u) => u.subject_id === selectedSubjectId)
+        .sort((a, b) => a.unit_number - b.unit_number),
+    [snapshot.units, selectedSubjectId]
   );
 
   useEffect(() => {
@@ -180,14 +203,24 @@ export function AdminScreen({
       const stillExists = subjectUnits.some((u) => u.id === selectedUnitId);
       if (!stillExists) {
         setSelectedUnitId(subjectUnits[0].id);
+        setNotesTopicId('');
+        setNotesMarkdown('');
+        setPreviewHistoryVersionId(null);
       }
     } else {
       setSelectedUnitId('');
+      setNotesTopicId('');
+      setNotesMarkdown('');
+      setPreviewHistoryVersionId(null);
     }
   }, [selectedSubjectId, subjectUnits, selectedUnitId]);
 
-  const unitTopics = snapshot.topics.filter(
-    (t) => t.unit_id === selectedUnitId
+  const unitTopics = useMemo(
+    () =>
+      snapshot.topics
+        .filter((t) => t.unit_id === selectedUnitId)
+        .sort((a, b) => a.order_index - b.order_index),
+    [snapshot.topics, selectedUnitId]
   );
 
   useEffect(() => {
@@ -195,23 +228,215 @@ export function AdminScreen({
       const stillExists = unitTopics.some((t) => t.id === notesTopicId);
       if (!stillExists) {
         setNotesTopicId(unitTopics[0].id);
+        setNotesMarkdown('');
+        setPreviewHistoryVersionId(null);
       }
     } else {
       setNotesTopicId('');
+      setNotesMarkdown('');
+      setPreviewHistoryVersionId(null);
     }
   }, [selectedUnitId, unitTopics, notesTopicId]);
 
   useEffect(() => {
-    if (view !== 'notes' || !notesTopicId || loadingNotes) {
+    if (view !== 'notes') {
+      return;
+    }
+    if (!notesTopicId) {
+      setNotesMarkdown('');
+      setPreviewHistoryVersionId(null);
+      return;
+    }
+    if (loadingNotes) {
       return;
     }
     const latest = topicVersions[0];
-    setNotesMarkdown(
-      latest?.body_markdown ??
-        '### 1. Overview\nWrite clear study notes here.\n\n- Key point 1\n- Key point 2'
-    );
+    if (latest && latest.topic_id === notesTopicId) {
+      setNotesMarkdown(latest.body_markdown ?? '');
+    } else {
+      setNotesMarkdown('');
+    }
     setPreviewHistoryVersionId(null);
   }, [view, notesTopicId, loadingNotes, topicVersions]);
+
+  const handleNotesSubjectChange = (nextSubjectId: string) => {
+    setSelectedSubjectId(nextSubjectId);
+    setSelectedUnitId('');
+    setNotesTopicId('');
+    setNotesMarkdown('');
+    setNotesPreview(false);
+    setPreviewHistoryVersionId(null);
+    setAddingInlineTopic(false);
+    setInlineTopicTitle('');
+    setFeedback(null);
+  };
+
+  const handleNotesUnitChange = (nextUnitId: string) => {
+    setSelectedUnitId(nextUnitId);
+    setNotesTopicId('');
+    setNotesMarkdown('');
+    setNotesPreview(false);
+    setPreviewHistoryVersionId(null);
+    setAddingInlineTopic(false);
+    setInlineTopicTitle('');
+    setFeedback(null);
+  };
+
+  const handleNotesTopicChange = (nextTopicId: string) => {
+    setNotesTopicId(nextTopicId);
+    setNotesMarkdown('');
+    setNotesPreview(false);
+    setPreviewHistoryVersionId(null);
+    setFeedback(null);
+  };
+
+  const handleCreateInlineTopic = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanTitle = inlineTopicTitle.trim();
+    if (!selectedUnitId || !cleanTitle || creatingInlineTopic) return;
+
+    setCreatingInlineTopic(true);
+    setFeedback(null);
+
+    const nextOrder =
+      unitTopics.reduce(
+        (maxOrder, t) => Math.max(maxOrder, Number(t.order_index) || 0),
+        0
+      ) + 1;
+
+    const { data: created, error: insertErr } = await supabase
+      .from('topics')
+      .insert({
+        unit_id: selectedUnitId,
+        order_index: nextOrder,
+        title: cleanTitle,
+      })
+      .select('*')
+      .single();
+
+    if (insertErr || !created) {
+      setFeedback({
+        type: 'error',
+        message: insertErr
+          ? normalizeSupabaseError(insertErr).message
+          : 'Could not create topic.',
+      });
+      setCreatingInlineTopic(false);
+      return;
+    }
+
+    const createdTopic = created as Topic;
+    await refetch();
+    setNotesTopicId(createdTopic.id);
+    setNotesMarkdown('');
+    setPreviewHistoryVersionId(null);
+    setInlineTopicTitle('');
+    setAddingInlineTopic(false);
+    setCreatingInlineTopic(false);
+    setFeedback({
+      type: 'success',
+      message: `Topic "${createdTopic.title}" added and selected.`,
+    });
+  };
+
+  const handleConfirmDeleteTopic = async () => {
+    if (!confirmDeleteTopic || deletingTopic) return;
+    const targetTopic = confirmDeleteTopic;
+    setDeletingTopic(true);
+    setFeedback(null);
+
+    let { error: delErr } = await supabase
+      .from('topics')
+      .delete()
+      .eq('id', targetTopic.id);
+
+    // If foreign key constraints block direct delete, clean up dependent records first
+    if (delErr && delErr.code === '23503') {
+      const { data: vers } = await supabase
+        .from('content_versions')
+        .select('id')
+        .eq('topic_id', targetTopic.id);
+      const verIds = ((vers as { id: string }[] | null) ?? []).map((v) => v.id);
+      if (verIds.length > 0) {
+        await supabase
+          .from('content_reviews')
+          .delete()
+          .in('content_version_id', verIds);
+      }
+      await Promise.all([
+        supabase.from('content_versions').delete().eq('topic_id', targetTopic.id),
+        supabase.from('user_topic_progress').delete().eq('topic_id', targetTopic.id),
+        supabase.from('user_bookmarks').delete().eq('topic_id', targetTopic.id),
+        supabase.from('content_reports').delete().eq('topic_id', targetTopic.id),
+        supabase.from('questions').delete().eq('topic_id', targetTopic.id),
+      ]);
+
+      const retryRes = await supabase
+        .from('topics')
+        .delete()
+        .eq('id', targetTopic.id);
+      delErr = retryRes.error;
+    }
+
+    if (delErr) {
+      setFeedback({
+        type: 'error',
+        message: normalizeSupabaseError(delErr).message,
+      });
+      setDeletingTopic(false);
+      return;
+    }
+
+    if (notesTopicId === targetTopic.id) {
+      setNotesTopicId('');
+      setNotesMarkdown('');
+      setPreviewHistoryVersionId(null);
+    }
+    setConfirmDeleteTopic(null);
+    setDeletingTopic(false);
+    await Promise.all([refetch(), refetchQueue()]);
+    setFeedback({
+      type: 'success',
+      message: `Topic "${targetTopic.title}" deleted from Supabase.`,
+    });
+  };
+
+  const handleConfirmDeleteVersion = async () => {
+    if (!confirmDeleteVersion || deletingVersion) return;
+    const targetVer = confirmDeleteVersion;
+    setDeletingVersion(true);
+    setFeedback(null);
+
+    await supabase
+      .from('content_reviews')
+      .delete()
+      .eq('content_version_id', targetVer.id);
+
+    const { error: delErr } = await supabase
+      .from('content_versions')
+      .delete()
+      .eq('id', targetVer.id);
+
+    if (delErr) {
+      setFeedback({
+        type: 'error',
+        message: normalizeSupabaseError(delErr).message,
+      });
+      setDeletingVersion(false);
+      return;
+    }
+
+    if (previewHistoryVersionId === targetVer.id) {
+      setPreviewHistoryVersionId(null);
+    }
+    setConfirmDeleteVersion(null);
+    setDeletingVersion(false);
+    await Promise.all([refetchTopicHistory(), refetchQueue(), refetch()]);
+    setFeedback({
+      type: 'success',
+      message: `Pending note v${targetVer.versionNumber} deleted.`,
+    });
+  };
 
   const handleSaveUnit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -295,7 +520,16 @@ export function AdminScreen({
   const handleSaveNoteVersion = async (
     targetStatus: 'draft' | 'under_review'
   ) => {
-    if (!notesTopicId || !notesMarkdown.trim() || saving) return;
+    const topicBelongsToUnit = unitTopics.some((t) => t.id === notesTopicId);
+    if (
+      !selectedUnitId ||
+      !notesTopicId ||
+      !topicBelongsToUnit ||
+      !notesMarkdown.trim() ||
+      saving
+    ) {
+      return;
+    }
     setSaving(true);
     setFeedback(null);
 
@@ -481,9 +715,13 @@ export function AdminScreen({
                             ? 'Notes Editor & Versions'
                             : view === 'questions'
                               ? 'Question Bank Manager'
-                              : view === 'files'
-                                ? 'File & Resource Manager'
-                                : 'Syllabus Overview'}
+                              : view === 'quizzes'
+                                ? 'Quiz & Test Manager'
+                                : view === 'question_book'
+                                  ? 'Manage Question Book'
+                                  : view === 'files'
+                                    ? 'File & Resource Manager'
+                                    : 'Syllabus Overview'}
             </h1>
           </div>
 
@@ -703,6 +941,42 @@ export function AdminScreen({
 
               <button
                 type="button"
+                onClick={() => setView('quizzes')}
+                className="w-full text-left bg-white dark:bg-[#17243A] rounded-2xl p-4 shadow-sm border border-slate-100 dark:border-[#293950] hover:dark:border-[#73A8FF]/40 active:scale-[0.98] transition-all flex items-center gap-3.5"
+              >
+                <div className="h-12 w-12 rounded-xl bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300 flex items-center justify-center shrink-0">
+                  <GraduationCap size={22} />
+                </div>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <h3 className="text-[15px] font-bold text-slate-900 dark:text-[#F1F5F9]">
+                    Manage Quizzes &amp; Tests
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-[#A7B4C7]">
+                    Unit MCQs, FWU Test Papers, Mock Tests &amp; Bulk JSON
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setView('question_book')}
+                className="w-full text-left bg-white dark:bg-[#17243A] rounded-2xl p-4 shadow-sm border border-slate-100 dark:border-[#293950] hover:dark:border-[#73A8FF]/40 active:scale-[0.98] transition-all flex items-center gap-3.5"
+              >
+                <div className="h-12 w-12 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-300 flex items-center justify-center shrink-0">
+                  <BookOpenCheck size={22} />
+                </div>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <h3 className="text-[15px] font-bold text-slate-900 dark:text-[#F1F5F9]">
+                    Manage Question Book
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-[#A7B4C7]">
+                    Upload Subject &amp; Unit exam Questions and Answers
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setView('files')}
                 className="w-full text-left bg-white dark:bg-[#17243A] rounded-2xl p-4 shadow-sm border border-slate-100 dark:border-[#293950] hover:dark:border-[#73A8FF]/40 active:scale-[0.98] transition-all flex items-center gap-3.5"
               >
@@ -761,6 +1035,8 @@ export function AdminScreen({
               setSelectedSubjectId(sId);
               setSelectedUnitId(uId);
               setNotesTopicId(tId);
+              setNotesMarkdown('');
+              setPreviewHistoryVersionId(null);
               setFeedback(null);
               setView('notes');
             }}
@@ -784,6 +1060,8 @@ export function AdminScreen({
               setSelectedSubjectId(sId);
               setSelectedUnitId(uId);
               setNotesTopicId(tId);
+              setNotesMarkdown('');
+              setPreviewHistoryVersionId(null);
               setFeedback(null);
               setView('notes');
             }}
@@ -1212,6 +1490,14 @@ export function AdminScreen({
           const livePublished = topicVersions.find(
             (v) => v.status.toLowerCase() === 'published'
           );
+          const hasValidTopic = Boolean(
+            selectedUnitId &&
+              notesTopicId &&
+              unitTopics.some((t) => t.id === notesTopicId)
+          );
+          const canSaveNotes = Boolean(
+            hasValidTopic && notesMarkdown.trim() && !saving && !loadingNotes
+          );
 
           return (
             <div className="space-y-4">
@@ -1223,7 +1509,7 @@ export function AdminScreen({
                     </label>
                     <select
                       value={selectedSubjectId}
-                      onChange={(e) => setSelectedSubjectId(e.target.value)}
+                      onChange={(e) => handleNotesSubjectChange(e.target.value)}
                       className="w-full h-11 px-3 rounded-xl bg-slate-50 dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] text-sm text-slate-900 dark:text-[#F1F5F9]"
                     >
                       {orderedSubjects.map((s) => (
@@ -1240,37 +1526,127 @@ export function AdminScreen({
                     </label>
                     <select
                       value={selectedUnitId}
-                      onChange={(e) => setSelectedUnitId(e.target.value)}
+                      onChange={(e) => handleNotesUnitChange(e.target.value)}
                       className="w-full h-11 px-3 rounded-xl bg-slate-50 dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] text-sm text-slate-900 dark:text-[#F1F5F9]"
                     >
-                      {subjectUnits.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          Unit {u.unit_number}: {u.title}
-                        </option>
-                      ))}
+                      {subjectUnits.length === 0 ? (
+                        <option value="">No units in this subject</option>
+                      ) : (
+                        subjectUnits.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            Unit {u.unit_number}: {u.title}
+                          </option>
+                        ))
+                      )}
                     </select>
                   </div>
                 </div>
 
-                <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-slate-500 dark:text-[#A7B4C7]">
-                    Topic
-                  </label>
-                  <select
-                    value={notesTopicId}
-                    onChange={(e) => setNotesTopicId(e.target.value)}
-                    className="w-full h-11 px-3 rounded-xl bg-slate-50 dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] text-sm text-slate-900 dark:text-[#F1F5F9]"
-                  >
-                    {unitTopics.length === 0 ? (
-                      <option value="">No topics in this unit</option>
-                    ) : (
-                      unitTopics.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.order_index}. {t.title}
-                        </option>
-                      ))
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-semibold text-slate-500 dark:text-[#A7B4C7]">
+                      Topic
+                    </label>
+                    {selectedUnitId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddingInlineTopic((prev) => !prev);
+                          setInlineTopicTitle('');
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EBF1F9] dark:bg-[#111C2E] border border-transparent dark:border-[#293950] text-[11px] font-bold text-[#0F2747] dark:text-[#73A8FF] hover:bg-blue-100/70 dark:hover:bg-[#19365F] transition-colors"
+                      >
+                        <Plus size={12} />
+                        <span>
+                          {addingInlineTopic ? 'Close' : 'Add Topic'}
+                        </span>
+                      </button>
                     )}
-                  </select>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={notesTopicId}
+                      onChange={(e) => handleNotesTopicChange(e.target.value)}
+                      className="flex-1 min-w-0 h-11 px-3 rounded-xl bg-slate-50 dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] text-sm text-slate-900 dark:text-[#F1F5F9]"
+                    >
+                      {unitTopics.length === 0 ? (
+                        <option value="">No topics in this unit</option>
+                      ) : (
+                        unitTopics.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.order_index}. {t.title}
+                          </option>
+                        ))
+                      )}
+                    </select>
+
+                    {notesTopicId &&
+                      unitTopics.some((t) => t.id === notesTopicId) && (
+                        <button
+                          type="button"
+                          aria-label="Delete selected topic"
+                          title="Delete selected topic"
+                          onClick={() => {
+                            const found = unitTopics.find(
+                              (t) => t.id === notesTopicId
+                            );
+                            if (found) setConfirmDeleteTopic(found);
+                          }}
+                          className="h-11 w-11 shrink-0 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-950 flex items-center justify-center active:scale-95 transition-all"
+                        >
+                          <Trash2 size={17} />
+                        </button>
+                      )}
+                  </div>
+
+                  {selectedUnitId && unitTopics.length === 0 && !addingInlineTopic && (
+                    <div className="rounded-xl p-2.5 bg-amber-50/80 dark:bg-[#111C2E] border border-amber-200/70 dark:border-[#293950] flex items-center justify-between gap-2">
+                      <span className="text-xs text-amber-800 dark:text-[#A7B4C7]">
+                        This unit has no topics yet. Add one directly here.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setAddingInlineTopic(true)}
+                        className="px-3 py-1.5 rounded-lg bg-[#0F2747] dark:bg-[#19365F] text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
+                      >
+                        <Plus size={13} />
+                        <span>Add Topic</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {selectedUnitId && addingInlineTopic && (
+                    <form
+                      onSubmit={handleCreateInlineTopic}
+                      className="rounded-xl p-3 bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200/80 dark:border-[#293950] space-y-2"
+                    >
+                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-[#A7B4C7]">
+                        New Topic Title (Unit{' '}
+                        {subjectUnits.find((u) => u.id === selectedUnitId)
+                          ?.unit_number ?? ''}
+                        )
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          required
+                          autoFocus
+                          value={inlineTopicTitle}
+                          onChange={(e) => setInlineTopicTitle(e.target.value)}
+                          placeholder="e.g. Introduction to Binary Arithmetic"
+                          className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-white dark:bg-[#17243A] border border-slate-200 dark:border-[#293950] text-sm text-slate-900 dark:text-[#F1F5F9] placeholder:text-slate-400 dark:placeholder:text-[#A7B4C7]/60"
+                        />
+                        <button
+                          type="submit"
+                          disabled={creatingInlineTopic || !inlineTopicTitle.trim()}
+                          className="h-10 px-3.5 rounded-xl bg-[#0F2747] dark:bg-[#19365F] border border-transparent dark:border-[#335688] text-white text-xs font-bold disabled:opacity-50 shrink-0"
+                        >
+                          {creatingInlineTopic ? 'Adding...' : 'Create'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
 
                 {/* Live vs Working Version Status Strip */}
@@ -1387,7 +1763,7 @@ export function AdminScreen({
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    disabled={saving || !notesTopicId || !notesMarkdown.trim()}
+                    disabled={!canSaveNotes}
                     onClick={() => void handleSaveNoteVersion('draft')}
                     className="min-h-[46px] rounded-2xl border border-slate-200 dark:border-[#293950] bg-white dark:bg-[#111C2E] text-slate-800 dark:text-[#F1F5F9] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-slate-50 dark:hover:bg-[#19365F] disabled:opacity-50 active:scale-[0.98] transition-all"
                   >
@@ -1397,7 +1773,7 @@ export function AdminScreen({
 
                   <button
                     type="button"
-                    disabled={saving || !notesTopicId || !notesMarkdown.trim()}
+                    disabled={!canSaveNotes}
                     onClick={() => void handleSaveNoteVersion('under_review')}
                     className="min-h-[46px] rounded-2xl bg-[#0F2747] dark:bg-[#19365F] border border-transparent dark:border-[#335688] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#163661] dark:hover:bg-[#22477B] disabled:opacity-50 active:scale-[0.98] transition-all"
                   >
@@ -1532,7 +1908,7 @@ export function AdminScreen({
                               </div>
                             )}
 
-                            <div className="flex items-center gap-2 pt-0.5">
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1561,6 +1937,22 @@ export function AdminScreen({
                                 <RotateCcw size={12} />
                                 <span>Load into Editor</span>
                               </button>
+
+                              {ver.status.toLowerCase() !== 'published' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setConfirmDeleteVersion({
+                                      id: ver.id,
+                                      versionNumber: ver.version_number,
+                                    })
+                                  }
+                                  className="min-h-[32px] px-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950 inline-flex items-center gap-1"
+                                >
+                                  <Trash2 size={12} />
+                                  <span>Delete / Reject</span>
+                                </button>
+                              )}
                             </div>
 
                             {isPreviewing && (
@@ -1694,6 +2086,24 @@ export function AdminScreen({
           />
         )}
 
+        {/* Action 4b: Quiz & Test Manager */}
+        {view === 'quizzes' && (
+          <AdminQuizManager
+            orderedSubjects={orderedSubjects}
+            units={snapshot.units}
+            onFeedback={setFeedback}
+          />
+        )}
+
+        {/* Action 4c: Question Book Manager */}
+        {view === 'question_book' && (
+          <AdminQuestionBookManager
+            orderedSubjects={orderedSubjects}
+            units={snapshot.units}
+            onFeedback={setFeedback}
+          />
+        )}
+
         {/* Action 5: File & Resource Manager */}
         {view === 'files' && (
           <AdminFileManager
@@ -1704,6 +2114,110 @@ export function AdminScreen({
           />
         )}
       </div>
+
+      {/* Delete Topic Confirmation Modal */}
+      {confirmDeleteTopic && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-topic-modal-title"
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm bg-white dark:bg-[#17243A] rounded-3xl p-5 border border-slate-200 dark:border-[#293950] shadow-xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="h-10 w-10 rounded-2xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                <Trash2 size={19} />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <h2
+                  id="delete-topic-modal-title"
+                  className="font-display text-base font-bold text-slate-900 dark:text-[#F1F5F9]"
+                >
+                  Delete Topic?
+                </h2>
+                <p className="text-xs text-slate-600 dark:text-[#A7B4C7] leading-relaxed">
+                  Are you sure you want to delete{' '}
+                  <span className="font-semibold text-slate-900 dark:text-[#F1F5F9]">
+                    &ldquo;{confirmDeleteTopic.title}&rdquo;
+                  </span>
+                  ? This removes it from Supabase permanently.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={deletingTopic}
+                onClick={() => setConfirmDeleteTopic(null)}
+                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-[#293950] bg-white dark:bg-[#111C2E] text-xs font-semibold text-slate-700 dark:text-[#F1F5F9] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingTopic}
+                onClick={() => void handleConfirmDeleteTopic()}
+                className="min-h-[42px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50"
+              >
+                {deletingTopic ? 'Deleting...' : 'Delete Topic'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Pending Note Version Confirmation Modal */}
+      {confirmDeleteVersion && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-version-modal-title"
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm bg-white dark:bg-[#17243A] rounded-3xl p-5 border border-slate-200 dark:border-[#293950] shadow-xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="h-10 w-10 rounded-2xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                <Trash2 size={19} />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <h2
+                  id="delete-version-modal-title"
+                  className="font-display text-base font-bold text-slate-900 dark:text-[#F1F5F9]"
+                >
+                  Delete Pending Note?
+                </h2>
+                <p className="text-xs text-slate-600 dark:text-[#A7B4C7] leading-relaxed">
+                  This will permanently delete{' '}
+                  <span className="font-mono-code font-semibold text-slate-900 dark:text-[#F1F5F9]">
+                    v{confirmDeleteVersion.versionNumber}
+                  </span>{' '}
+                  from Supabase before publishing.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={deletingVersion}
+                onClick={() => setConfirmDeleteVersion(null)}
+                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-[#293950] bg-white dark:bg-[#111C2E] text-xs font-semibold text-slate-700 dark:text-[#F1F5F9] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingVersion}
+                onClick={() => void handleConfirmDeleteVersion()}
+                className="min-h-[42px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50"
+              >
+                {deletingVersion ? 'Deleting...' : 'Delete / Reject'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

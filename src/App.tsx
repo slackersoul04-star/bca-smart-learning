@@ -15,7 +15,10 @@ import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { HomeScreen } from './components/HomeScreen';
 import { ProfileScreen } from './components/ProfileScreen';
 import { ProgressScreen } from './components/ProgressScreen';
+import { OfflineIndicator } from './components/PWAControls';
+import { PracticeTestsScreen } from './components/PracticeTestsScreen';
 import { PythonLabScreen } from './components/PythonLabScreen';
+import { QuestionBookScreen } from './components/QuestionBookScreen';
 import { SavedHubScreen } from './components/SavedHubScreen';
 import { SubjectDetailScreen } from './components/SubjectDetailScreen';
 import { SubjectsScreen } from './components/SubjectsScreen';
@@ -39,6 +42,7 @@ import {
 } from './hooks/useAcademicData';
 import type {
   HomeOverlayView,
+  QuizCategoryType,
   Subject,
   TabId,
   Topic,
@@ -66,6 +70,11 @@ export default function App() {
   const [selectedUnit, setSelectedUnit] = useState<Unit | null>(null);
   const [selectedTopic, setSelectedTopic] = useState<Topic | null>(null);
   const [unitTopicsList, setUnitTopicsList] = useState<Topic[]>([]);
+  const [practiceReturnTarget, setPracticeReturnTarget] = useState<{
+    subject?: Subject | null;
+    unit?: Unit | null;
+    fromExamHub?: boolean;
+  } | null>(null);
   const [isExamActive, setIsExamActive] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -164,18 +173,71 @@ export default function App() {
   };
 
   const handleOpenHomeOverlay = (
-    type: 'subjects' | 'practice' | 'tutor' | 'python-lab' | 'saved',
+    type:
+      | 'subjects'
+      | 'question-book'
+      | 'practice-tests'
+      | 'practice'
+      | 'tutor'
+      | 'python-lab'
+      | 'saved',
     context?: TutorLaunchContext
   ) => {
     setActiveTab('home');
+    setPracticeReturnTarget(null);
     if (type === 'tutor') {
       setHomeOverlay({ type: 'tutor', context });
+    } else if (type === 'practice-tests') {
+      setHomeOverlay({ type: 'practice-tests' });
     } else {
       setHomeOverlay({ type });
     }
     setSelectedSubject(null);
     setSelectedUnit(null);
     setSelectedTopic(null);
+  };
+
+  const handleOpenPracticeTests = (opts?: {
+    subjectId?: string;
+    unitId?: string;
+    initialMode?: QuizCategoryType;
+    returnSubject?: Subject | null;
+    returnUnit?: Unit | null;
+    fromExamHub?: boolean;
+  }) => {
+    setActiveTab('home');
+    setPracticeReturnTarget({
+      subject: opts?.returnSubject ?? null,
+      unit: opts?.returnUnit ?? null,
+      fromExamHub: Boolean(opts?.fromExamHub),
+    });
+    setHomeOverlay({
+      type: 'practice-tests',
+      subjectId: opts?.subjectId,
+      unitId: opts?.unitId,
+      initialMode: opts?.initialMode,
+    });
+    setSelectedSubject(null);
+    setSelectedUnit(null);
+    setSelectedTopic(null);
+  };
+
+  const handleBackFromPracticeTests = () => {
+    const ret = practiceReturnTarget;
+    setPracticeReturnTarget(null);
+    if (ret?.subject) {
+      setHomeOverlay({ type: 'none' });
+      setSelectedSubject(ret.subject);
+      setSelectedUnit(ret.unit ?? null);
+      setSelectedTopic(null);
+      return;
+    }
+    if (ret?.fromExamHub) {
+      setHomeOverlay({ type: 'practice' });
+      return;
+    }
+    setHomeOverlay({ type: 'none' });
+    setActiveTab('home');
   };
 
   const handleOpenSubject = (subject: Subject) => {
@@ -361,13 +423,16 @@ export default function App() {
           onRecordStudySeconds={(seconds) =>
             recordStudySeconds(selectedSubject.id, seconds)
           }
-          onAskAi={(selectedSnippet) =>
+          onAskAi={(selectedSnippet, options) =>
             handleOpenHomeOverlay('tutor', {
               mode: 'tutor',
               subjectId: selectedSubject.id,
               unitId: selectedUnit.id,
               topicId: selectedTopic.id,
               initialPrompt: selectedSnippet,
+              studyPreset: options?.studyPreset,
+              autoSend: options?.autoSend,
+              prefetchedSyllabusNotes: options?.prefetchedSyllabusNotes,
             })
           }
           onMarkCompleted={() =>
@@ -405,6 +470,15 @@ export default function App() {
           onSelectTopic={(topic, allTopics) =>
             handleOpenTopic(selectedSubject, selectedUnit, topic, allTopics)
           }
+          onOpenPracticeTests={() =>
+            handleOpenPracticeTests({
+              subjectId: selectedSubject.id,
+              unitId: selectedUnit.id,
+              initialMode: 'unit_mcq',
+              returnSubject: selectedSubject,
+              returnUnit: selectedUnit,
+            })
+          }
         />
       );
     }
@@ -416,6 +490,13 @@ export default function App() {
           completedUnitIds={completedUnitIds}
           onBack={handleBackFromSubject}
           onSelectUnit={(unit) => handleOpenUnit(selectedSubject, unit)}
+          onOpenPracticeTests={() =>
+            handleOpenPracticeTests({
+              subjectId: selectedSubject.id,
+              initialMode: 'unit_mcq',
+              returnSubject: selectedSubject,
+            })
+          }
           onOpenMathSolver={() =>
             handleOpenHomeOverlay('tutor', {
               mode: 'math',
@@ -440,6 +521,27 @@ export default function App() {
               onSelectSubject={handleOpenSubject}
             />
           );
+        case 'question-book':
+          return (
+            <QuestionBookScreen
+              subjects={subjects}
+              onBack={handleBackToHome}
+            />
+          );
+        case 'practice-tests':
+          return (
+            <PracticeTestsScreen
+              subjects={subjects}
+              initialSubjectId={homeOverlay.subjectId}
+              initialUnitId={homeOverlay.unitId}
+              initialMode={homeOverlay.initialMode}
+              isGuest={!session && guestMode}
+              onSaveAttempt={saveQuizAttempt}
+              onRecordStudySeconds={recordStudySeconds}
+              onExamActiveChange={setIsExamActive}
+              onBack={handleBackFromPracticeTests}
+            />
+          );
         case 'practice':
           return (
             <ExamHubScreen
@@ -451,6 +553,9 @@ export default function App() {
               onRefetchAttempts={refetchQuizAttempts}
               onSaveAttempt={saveQuizAttempt}
               onBack={handleBackToHome}
+              onOpenPracticeTests={() =>
+                handleOpenPracticeTests({ fromExamHub: true })
+              }
               onExamActiveChange={setIsExamActive}
               onRecordStudySeconds={recordStudySeconds}
             />
@@ -506,7 +611,7 @@ export default function App() {
             targets={targets}
             onSelectSubject={handleOpenSubject}
             onResumeStudy={handleResumeStudy}
-            onOpenSubjects={() => handleOpenHomeOverlay('subjects')}
+            onOpenQuestionBook={() => handleOpenHomeOverlay('question-book')}
             onOpenPractice={() => handleOpenHomeOverlay('practice')}
             onOpenTutor={() => handleOpenHomeOverlay('tutor')}
             onOpenPythonLab={handleOpenPythonLab}
@@ -630,6 +735,8 @@ export default function App() {
             onSelectTab={handleSelectTab}
           />
         )}
+
+        <OfflineIndicator />
 
         <GlobalSearchModal
           open={searchOpen}

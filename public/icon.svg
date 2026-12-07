@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F2747" />
+      <stop offset="55%" stop-color="#19365F" />
+      <stop offset="100%" stop-color="#1E3A8A" />
+    </linearGradient>
+    <linearGradient id="accent" x1="160" y1="140" x2="352" y2="372" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#DCEAFF" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <circle cx="408" cy="108" r="92" fill="#73A8FF" fill-opacity="0.14" />
+  <!-- Graduation Cap -->
+  <path
+    d="M256 134L98 206L256 278L414 206L256 134Z"
+    fill="url(#accent)"
+  />
+  <path
+    d="M158 242V322C158 349 202 374 256 374C310 374 354 349 354 322V242L256 286L158 242Z"
+    fill="#FFFFFF"
+    fill-opacity="0.92"
+  />
+  <!-- Tassel -->
+  <path
+    d="M384 220V314"
+    stroke="#73A8FF"
+    stroke-width="18"
+    stroke-linecap="round"
+  />
+  <circle cx="384" cy="326" r="16" fill="#73A8FF" />
+  <!-- Subtle Book Page Line -->
+  <path
+    d="M256 286V372"
+    stroke="#0F2747"
+    stroke-opacity="0.28"
+    stroke-width="10"
+    stroke-linecap="round"
+  />
+</svg>

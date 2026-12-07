@@ -38,6 +38,7 @@ import type {
   Unit,
   UserProfile,
 } from '../types/academic';
+import { PWAInstallButton } from './PWAControls';
 
 interface BookmarkedItem {
   subject: Subject;
@@ -974,6 +975,9 @@ export function ProfileScreen({
           </h3>
 
           <section className="bg-white dark:bg-[#17243A] rounded-2xl shadow-sm border border-slate-100 dark:border-[#293950] divide-y divide-slate-100 dark:divide-[#293950] overflow-hidden">
+            {/* Install App (PWA) */}
+            <PWAInstallButton variant="row" />
+
             {/* Security & Password */}
             <div>
               <button

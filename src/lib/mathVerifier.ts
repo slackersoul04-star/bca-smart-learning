@@ -29,6 +29,108 @@ export interface VerificationOutcome {
 const UNSAFE_EXPR_PATTERN =
   /\b(import|require|process|global|globalThis|window|document|eval|Function|constructor|prototype|__proto__|createUnit|parse|compile|simplify|derivative)\b/;
 
+const ALLOWED_MATHJS_IDENTIFIERS = new Set([
+  'det',
+  'multiply',
+  'add',
+  'subtract',
+  'transpose',
+  'inv',
+  'dot',
+  'cross',
+  'norm',
+  'combinations',
+  'permutations',
+  'factorial',
+  'sqrt',
+  'abs',
+  'pow',
+  'mod',
+  'round',
+  'floor',
+  'ceil',
+  'sin',
+  'cos',
+  'tan',
+  'log',
+  'log10',
+  'exp',
+  'pi',
+  'e',
+  'i',
+]);
+
+export function isConceptualMathQuestion(question: string): boolean {
+  const q = question.trim();
+  if (!q) return true;
+
+  // Concrete truth-table expression (variables + logical connectives)
+  const hasLogicConnectives =
+    /(<->|<=>|->|=>|&&|\|\||¬|∧|∨|⊕|↔|→|~[A-Za-z(]|![A-Za-z(])/.test(q);
+  if (hasLogicConnectives) {
+    return false;
+  }
+
+  // Concrete set literal e.g. A = {1, 2, 3} or {a, b}
+  const hasConcreteSetLiteral = /\{[^}]{1,120}\}/.test(q);
+  if (hasConcreteSetLiteral) {
+    return false;
+  }
+
+  // Strip dimension descriptors (2x2, 3x3, 3D), course codes (BCAM112), and ordinals (1st, 2nd)
+  const stripped = q
+    .replace(/\b[A-Z]{2,6}\s*\d{2,4}\b/gi, ' ')
+    .replace(/\b\d+\s*[x×]\s*\d+\b/gi, ' ')
+    .replace(/\b\d+\s*[dD]\b/g, ' ')
+    .replace(/\b\d+(st|nd|rd|th)\b/gi, ' ');
+
+  const hasNumericValues = /\d/.test(stripped);
+  if (!hasNumericValues) {
+    return true;
+  }
+
+  // Even if digits appear (e.g. "Step 1: prove De Morgan's law"), check explicit proof/formula-only phrasing without matrix/numeric operators
+  const looksLikePureProofOrDefinition =
+    /^\s*(prove|state\s+and\s+prove|derive|define|explain\s+why|what\s+is\s+the\s+(formula|definition|theorem))\b/i.test(
+      stripped
+    ) && !/[\[\]=+\-*/^!]|\b(det|dot|cross|matrix|vector|C\(|P\(|choose|committee)\b/i.test(stripped);
+
+  return looksLikePureProofOrDefinition;
+}
+
+export function isNumericMathjsExpression(expr: string): boolean {
+  const cleaned = expr.trim();
+  if (!cleaned || cleaned.length > 260) return false;
+  if (UNSAFE_EXPR_PATTERN.test(cleaned)) return false;
+  // Block range syntax (e.g. 1:10000000) and assignments
+  if (cleaned.includes(':') || cleaned.includes(';')) return false;
+  // Must include at least one actual digit
+  if (!/\d/.test(cleaned)) return false;
+
+  // Reject huge factorials or combinatorics that could freeze CPU
+  const bigNumMatch = cleaned.match(/\b\d{4,}\b/);
+  if (bigNumMatch && /\b(factorial|combinations|permutations)\b|!/.test(cleaned)) {
+    return false;
+  }
+  const factorialMatches = cleaned.matchAll(
+    /(?:factorial\s*\(\s*(\d+)|(\d+)\s*!)/g
+  );
+  for (const m of factorialMatches) {
+    const n = Number(m[1] ?? m[2]);
+    if (Number.isFinite(n) && n > 170) return false;
+  }
+
+  // Reject any symbolic/unknown variable letters not in the strict allowlist
+  const identifiers = cleaned.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
+  for (const ident of identifiers) {
+    if (!ALLOWED_MATHJS_IDENTIFIERS.has(ident)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 function formatMathValue(val: unknown): string {
   if (val === null || val === undefined) return '';
   if (typeof val === 'number') {
@@ -74,10 +176,7 @@ export function evaluateMathExpressionSafely(expr: string): {
   value: string;
 } {
   const cleaned = expr.trim();
-  if (!cleaned || cleaned.length > 260) {
-    return { ok: false, value: '' };
-  }
-  if (UNSAFE_EXPR_PATTERN.test(cleaned)) {
+  if (!isNumericMathjsExpression(cleaned)) {
     return { ok: false, value: '' };
   }
   try {

@@ -1,7 +1,7 @@
 import {
   ArrowRight,
   Bookmark,
-  BookOpen,
+  BookOpenCheck,
   CalendarCheck2,
   Check,
   CheckCircle2,
@@ -28,6 +28,7 @@ import type {
   Subject,
   SupabaseQueryError,
 } from '../types/academic';
+import { PWAInstallButton } from './PWAControls';
 import { SupabaseErrorCard } from './StatusViews';
 
 interface HomeScreenProps {
@@ -42,7 +43,7 @@ interface HomeScreenProps {
   targets: StudyTarget[];
   onSelectSubject: (subject: Subject) => void;
   onResumeStudy: () => void;
-  onOpenSubjects: () => void;
+  onOpenQuestionBook: () => void;
   onOpenPractice: () => void;
   onOpenTutor: () => void;
   onOpenPythonLab: () => void;
@@ -65,7 +66,7 @@ export function HomeScreen({
   targets,
   onSelectSubject,
   onResumeStudy,
-  onOpenSubjects,
+  onOpenQuestionBook,
   onOpenPractice,
   onOpenTutor,
   onOpenPythonLab,
@@ -105,12 +106,12 @@ export function HomeScreen({
 
   const actionTiles = [
     {
-      id: 'all-subjects',
-      title: 'All Subjects',
-      icon: BookOpen,
+      id: 'question-book',
+      title: 'Question Book',
+      icon: BookOpenCheck,
       circleClass:
         'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300',
-      onClick: onOpenSubjects,
+      onClick: onOpenQuestionBook,
     },
     {
       id: 'quick-quiz',
@@ -153,6 +154,7 @@ export function HomeScreen({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton variant="header" />
             <button
               type="button"
               onClick={onOpenSearch}

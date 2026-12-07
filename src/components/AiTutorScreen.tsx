@@ -1,15 +1,23 @@
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   BookOpenCheck,
   Calculator,
   CheckCircle2,
-  Code2,
+  ExternalLink,
+  Eye,
+  Globe,
+  Layers,
+  Lightbulb,
+  ListChecks,
   Loader2,
+  RotateCcw,
   Send,
   ShieldCheck,
   Sparkles,
   Trash2,
+  XCircle,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTopics, useUnits } from '../hooks/useAcademicData';
@@ -17,24 +25,60 @@ import { sortSubjectsLogically } from '../lib/subjectVisuals';
 import { supabase } from '../lib/supabase';
 import type { TruthTableData } from '../lib/mathVerifier';
 import type {
+  AiStudyPreset,
   ContentVersion,
   Subject,
   TutorLaunchContext,
 } from '../types/academic';
-import { MarkdownRenderer } from './MarkdownRenderer';
+import { AiMarkdownRenderer } from './MarkdownRenderer';
 
 type AiMode = 'tutor' | 'math';
+
+interface AiQuizQuestionItem {
+  question: string;
+  optionA: string;
+  optionB: string;
+  optionC: string;
+  optionD: string;
+  correctOption: string;
+  explanation: string;
+}
+
+interface AiFlashcardItem {
+  front: string;
+  back: string;
+  hint?: string;
+}
+
+interface GroundingSource {
+  title: string;
+  uri: string;
+}
+
+interface RetryRequestPayload {
+  promptText: string;
+  studyPreset?: AiStudyPreset;
+  overrideNotes?: string;
+  mode: AiMode;
+}
 
 interface TutorMessage {
   id: string;
   role: 'user' | 'model';
   mode: AiMode;
+  studyPreset?: AiStudyPreset;
   text: string;
+  isStreaming?: boolean;
+  error?: string;
+  modelUsed?: string;
+  sources?: GroundingSource[];
+  retryPayload?: RetryRequestPayload;
   // Tutor structured fields
   includesBeyondSyllabus?: boolean;
   beyondSyllabusSummary?: string;
-  csExample?: string;
   followUpSuggestions?: string[];
+  quizQuestions?: AiQuizQuestionItem[];
+  flashcards?: AiFlashcardItem[];
   // Math solver structured fields
   topicCategory?: string;
   given?: string;
@@ -55,7 +99,36 @@ interface AiTutorScreenProps {
   onBack: () => void;
 }
 
-const TUTOR_QUICK_CHIPS = [
+const TUTOR_QUICK_CHIPS: {
+  label: string;
+  prompt: string;
+  preset?: AiStudyPreset;
+  prefillOnly?: boolean;
+}[] = [
+  {
+    label: 'Smart Notes',
+    prompt:
+      'Generate structured, exam-ready Smart Notes for this topic with definitions, comparison table, and common pitfalls.',
+    preset: 'smart_notes',
+  },
+  {
+    label: '5-Question Quiz',
+    prompt:
+      'Generate a 5-question exam-oriented MCQ quiz (with answers and explanations) on this topic.',
+    preset: 'quiz_5',
+  },
+  {
+    label: 'Flashcards',
+    prompt:
+      'Create 6 active-recall flashcards covering key definitions, formulas, and exam edge cases for this topic.',
+    preset: 'flashcards',
+  },
+  {
+    label: 'Question Bank',
+    prompt:
+      'Generate an FWU exam Question Bank grouped by 1-2 mark, 5 mark, and 10 mark questions for this topic.',
+    preset: 'question_bank',
+  },
   {
     label: 'Explain Simply',
     prompt:
@@ -65,11 +138,6 @@ const TUTOR_QUICK_CHIPS = [
     label: 'Give CS Example',
     prompt:
       'Give me a clear Computer Science or Python programming example demonstrating this concept.',
-  },
-  {
-    label: 'Generate 3 Practice Questions',
-    prompt:
-      'Generate 3 exam-oriented practice questions (with answers and short explanations) on this topic.',
   },
   {
     label: 'Explain My Mistake',
@@ -112,6 +180,312 @@ const MATH_PRESETS: { label: string; prompt: string }[] = [
   },
 ];
 
+function AiQuizBlock({ questions }: { questions: AiQuizQuestionItem[] }) {
+  const [answers, setAnswers] = useState<Record<number, 'A' | 'B' | 'C' | 'D'>>(
+    {}
+  );
+
+  const answeredCount = Object.keys(answers).length;
+  const correctCount = questions.filter(
+    (q, idx) =>
+      answers[idx] &&
+      answers[idx].toUpperCase() === (q.correctOption || 'A').toUpperCase()
+  ).length;
+
+  return (
+    <div className="space-y-3 pt-1">
+      <div className="flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200/80 dark:border-[#293950]">
+        <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F2747] dark:text-[#73A8FF]">
+          <ListChecks size={15} />
+          <span>Interactive 5-Question Quiz</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="font-mono-code text-[11px] font-bold text-slate-600 dark:text-[#A7B4C7] tabular-nums">
+            {answeredCount > 0
+              ? `${correctCount}/${questions.length} Correct`
+              : `${questions.length} MCQs`}
+          </span>
+          {answeredCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setAnswers({})}
+              className="inline-flex items-center gap-1 min-h-[28px] px-2 rounded-lg bg-white dark:bg-[#17243A] border border-slate-200 dark:border-[#293950] text-[11px] font-semibold text-slate-600 dark:text-[#A7B4C7] hover:text-slate-900 dark:hover:text-[#F1F5F9] active:scale-95 transition-all whitespace-nowrap shrink-0"
+            >
+              <RotateCcw size={11} />
+              <span>Retry</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {questions.map((q, qIdx) => {
+        const chosen = answers[qIdx];
+        const isAnswered = Boolean(chosen);
+        const normalizedCorrect = (q.correctOption || 'A')
+          .trim()
+          .toUpperCase() as 'A' | 'B' | 'C' | 'D';
+
+        const opts: { key: 'A' | 'B' | 'C' | 'D'; text: string }[] = [
+          { key: 'A', text: q.optionA },
+          { key: 'B', text: q.optionB },
+          { key: 'C', text: q.optionC },
+          { key: 'D', text: q.optionD },
+        ];
+
+        return (
+          <div
+            key={qIdx}
+            className="rounded-2xl p-3.5 bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200/80 dark:border-[#293950] space-y-2.5"
+          >
+            <p className="text-xs font-bold text-[#0F2747] dark:text-[#73A8FF] tabular-nums">
+              Question {qIdx + 1} of {questions.length}
+            </p>
+            <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-[#F1F5F9] leading-relaxed select-text">
+              {q.question}
+            </p>
+
+            <div className="space-y-1.5">
+              {opts.map((opt) => {
+                const isSelected = chosen === opt.key;
+                const isCorrect = normalizedCorrect === opt.key;
+
+                let btnStyle =
+                  'bg-white dark:bg-[#17243A] border-slate-200/90 dark:border-[#293950] text-slate-800 dark:text-[#F1F5F9] hover:bg-slate-50 dark:hover:bg-[#19365F]/70';
+                let badgeStyle =
+                  'bg-[#F6F8FC] dark:bg-[#111C2E] text-[#0F2747] dark:text-[#73A8FF] border border-slate-200 dark:border-[#293950]';
+
+                if (isAnswered) {
+                  if (isCorrect) {
+                    btnStyle =
+                      'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500 text-emerald-950 dark:text-emerald-100';
+                    badgeStyle =
+                      'bg-emerald-600 text-white border-emerald-600';
+                  } else if (isSelected) {
+                    btnStyle =
+                      'bg-rose-50 dark:bg-rose-950/60 border-rose-500 text-rose-950 dark:text-rose-100';
+                    badgeStyle = 'bg-rose-600 text-white border-rose-600';
+                  } else {
+                    btnStyle =
+                      'bg-white/60 dark:bg-[#17243A]/50 border-slate-200/60 dark:border-[#293950]/70 text-slate-500 dark:text-[#A7B4C7] opacity-70';
+                  }
+                }
+
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    disabled={isAnswered}
+                    onClick={() =>
+                      setAnswers((prev) =>
+                        prev[qIdx] ? prev : { ...prev, [qIdx]: opt.key }
+                      )
+                    }
+                    className={`w-full min-h-[42px] text-left rounded-xl px-3 py-2 border transition-all flex items-center justify-between gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2747] dark:focus-visible:ring-[#73A8FF] ${btnStyle}`}
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                      <span
+                        className={`h-6 w-6 rounded-lg font-mono-code text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5 ${badgeStyle}`}
+                      >
+                        {opt.key}
+                      </span>
+                      <span className="text-xs sm:text-sm leading-snug break-words">
+                        {opt.text}
+                      </span>
+                    </div>
+
+                    {isAnswered && isCorrect && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">
+                        <CheckCircle2 size={14} />
+                        <span>Correct</span>
+                      </span>
+                    )}
+                    {isAnswered && isSelected && !isCorrect && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 dark:text-rose-300 whitespace-nowrap shrink-0">
+                        <XCircle size={14} />
+                        <span>Incorrect</span>
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {isAnswered && q.explanation && (
+              <div className="rounded-xl p-3 bg-white dark:bg-[#17243A] border border-slate-200/80 dark:border-[#293950] space-y-1">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#0F2747] dark:text-[#73A8FF]">
+                  <Lightbulb size={12} />
+                  <span>Explanation</span>
+                </div>
+                <p className="text-xs text-slate-700 dark:text-[#F1F5F9] leading-relaxed select-text">
+                  {q.explanation}
+                </p>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function AiFlashcardDeck({ cards }: { cards: AiFlashcardItem[] }) {
+  const [index, setIndex] = useState(0);
+  const [flipped, setFlipped] = useState(false);
+  const [showHint, setShowHint] = useState(false);
+  const [viewAll, setViewAll] = useState(false);
+
+  const safeIndex = Math.min(index, Math.max(0, cards.length - 1));
+  const currentCard = cards[safeIndex];
+
+  const goToCard = (nextIndex: number) => {
+    setIndex(nextIndex);
+    setFlipped(false);
+    setShowHint(false);
+  };
+
+  if (!currentCard) return null;
+
+  return (
+    <div className="space-y-3 pt-1">
+      <div className="flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200/80 dark:border-[#293950]">
+        <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F2747] dark:text-[#73A8FF]">
+          <Layers size={15} />
+          <span>Active Recall Flashcards</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="font-mono-code text-[11px] font-bold text-slate-600 dark:text-[#A7B4C7] tabular-nums">
+            {safeIndex + 1} / {cards.length}
+          </span>
+          <button
+            type="button"
+            onClick={() => setViewAll((prev) => !prev)}
+            className="inline-flex items-center gap-1 min-h-[28px] px-2.5 rounded-lg bg-white dark:bg-[#17243A] border border-slate-200 dark:border-[#293950] text-[11px] font-semibold text-[#0F2747] dark:text-[#73A8FF] hover:bg-slate-50 dark:hover:bg-[#19365F] active:scale-95 transition-all whitespace-nowrap shrink-0"
+          >
+            <Eye size={11} />
+            <span>{viewAll ? 'Deck View' : 'Show All'}</span>
+          </button>
+        </div>
+      </div>
+
+      {viewAll ? (
+        <div className="space-y-2">
+          {cards.map((card, cIdx) => (
+            <div
+              key={cIdx}
+              className="rounded-2xl p-3.5 bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200/80 dark:border-[#293950] space-y-2"
+            >
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#A7B4C7]">
+                Card {cIdx + 1} · Front
+              </p>
+              <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-[#F1F5F9] select-text">
+                {card.front}
+              </p>
+              <div className="pt-1.5 border-t border-slate-200/70 dark:border-[#293950]">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 mb-0.5">
+                  Answer
+                </p>
+                <p className="text-xs sm:text-sm text-slate-700 dark:text-[#F1F5F9] leading-relaxed select-text">
+                  {card.back}
+                </p>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          <button
+            type="button"
+            onClick={() => setFlipped((prev) => !prev)}
+            className={`w-full min-h-[164px] rounded-2xl p-4 sm:p-5 border text-left flex flex-col justify-between gap-3 transition-all active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2747] dark:focus-visible:ring-[#73A8FF] ${
+              flipped
+                ? 'bg-emerald-50/70 dark:bg-[#111C2E] border-emerald-300 dark:border-emerald-700/80'
+                : 'bg-[#F6F8FC] dark:bg-[#111C2E] border-slate-200 dark:border-[#293950] hover:border-[#0F2747]/40 dark:hover:border-[#73A8FF]/50'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 w-full">
+              <span
+                className={`text-[11px] font-bold uppercase tracking-wider ${
+                  flipped
+                    ? 'text-emerald-700 dark:text-emerald-300'
+                    : 'text-[#0F2747] dark:text-[#73A8FF]'
+                }`}
+              >
+                {flipped ? 'Back · Answer' : 'Front · Question'}
+              </span>
+              <span className="text-[11px] font-medium text-slate-400 dark:text-[#A7B4C7]">
+                Tap card to flip
+              </span>
+            </div>
+
+            <p className="text-sm sm:text-base font-semibold text-slate-900 dark:text-[#F1F5F9] leading-relaxed select-text">
+              {flipped ? currentCard.back : currentCard.front}
+            </p>
+
+            {!flipped && currentCard.hint && (
+              <div className="text-[11px] text-slate-500 dark:text-[#A7B4C7]">
+                {showHint ? (
+                  <span className="font-medium text-amber-700 dark:text-amber-300">
+                    Hint: {currentCard.hint}
+                  </span>
+                ) : (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowHint(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        setShowHint(true);
+                      }
+                    }}
+                    className="font-semibold text-[#0F2747] dark:text-[#73A8FF] underline underline-offset-2"
+                  >
+                    Show hint
+                  </span>
+                )}
+              </div>
+            )}
+          </button>
+
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              disabled={safeIndex === 0}
+              onClick={() => goToCard(safeIndex - 1)}
+              className="min-h-[40px] px-3.5 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] text-xs font-semibold text-[#0F2747] dark:text-[#F1F5F9] inline-flex items-center gap-1.5 disabled:opacity-40 active:scale-95 transition-all"
+            >
+              <ArrowLeft size={14} />
+              <span>Previous</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFlipped((prev) => !prev)}
+              className="min-h-[40px] px-4 rounded-xl bg-[#0F2747] dark:bg-[#19365F] text-white dark:text-[#F1F5F9] text-xs font-bold active:scale-95 transition-all"
+            >
+              {flipped ? 'Show Question' : 'Flip Answer'}
+            </button>
+
+            <button
+              type="button"
+              disabled={safeIndex >= cards.length - 1}
+              onClick={() => goToCard(safeIndex + 1)}
+              className="min-h-[40px] px-3.5 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] text-xs font-semibold text-[#0F2747] dark:text-[#F1F5F9] inline-flex items-center gap-1.5 disabled:opacity-40 active:scale-95 transition-all"
+            >
+              <span>Next</span>
+              <ArrowRight size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AiTutorScreen({
   subjects,
   initialContext,
@@ -144,25 +518,53 @@ export function AiTutorScreen({
     initialContext?.topicId ?? ''
   );
 
-  const { units } = useUnits(selectedSubjectId || null);
-  const { topics } = useTopics(selectedUnitId || null);
+  const { units, loading: unitsLoading } = useUnits(selectedSubjectId || null);
+  const { topics, loading: topicsLoading } = useTopics(selectedUnitId || null);
 
-  const [syllabusNotes, setSyllabusNotes] = useState<string>('');
-  const [notesCount, setNotesCount] = useState<number>(0);
+  const [syllabusNotes, setSyllabusNotes] = useState<string>(
+    initialContext?.prefetchedSyllabusNotes ?? ''
+  );
+  const [notesCount, setNotesCount] = useState<number>(
+    initialContext?.prefetchedSyllabusNotes ? 1 : 0
+  );
   const [notesLoading, setNotesLoading] = useState<boolean>(false);
 
-  const [messages, setMessages] = useState<TutorMessage[]>([]);
-  const [inputText, setInputText] = useState<string>(
-    initialContext?.initialPrompt ?? ''
-  );
-  const [sending, setSending] = useState<boolean>(false);
-  const [requestError, setRequestError] = useState<string | null>(null);
+  const [messagesByMode, setMessagesByMode] = useState<
+    Record<AiMode, TutorMessage[]>
+  >({
+    tutor: [],
+    math: [],
+  });
+  const [inputByMode, setInputByMode] = useState<Record<AiMode, string>>(() => {
+    const startMode: AiMode = initialContext?.mode ?? 'tutor';
+    const initialPrompt =
+      !initialContext?.autoSend && initialContext?.initialPrompt
+        ? initialContext.initialPrompt
+        : '';
+    return {
+      tutor: startMode === 'tutor' ? initialPrompt : '',
+      math: startMode === 'math' ? initialPrompt : '',
+    };
+  });
+  const [sendingByMode, setSendingByMode] = useState<Record<AiMode, boolean>>({
+    tutor: false,
+    math: false,
+  });
+
+  const messages = messagesByMode[mode];
+  const inputText = inputByMode[mode];
+  const sending = sendingByMode[mode];
+  const setInputText = (value: string) => {
+    setInputByMode((prev) => ({ ...prev, [mode]: value }));
+  };
 
   const bottomRef = useRef<HTMLDivElement>(null);
+  const autoSentKeyRef = useRef<string | null>(null);
 
   // Sync initialContext if launched from Topic Reader or BCAM112
   useEffect(() => {
     if (!initialContext) return;
+    const targetMode: AiMode = initialContext.mode ?? 'tutor';
     if (initialContext.mode) setMode(initialContext.mode);
     if (initialContext.subjectId !== undefined) {
       setSelectedSubjectId(initialContext.subjectId);
@@ -175,8 +577,13 @@ export function AiTutorScreen({
     if (initialContext.topicId !== undefined) {
       setSelectedTopicId(initialContext.topicId);
     }
-    if (initialContext.initialPrompt !== undefined) {
-      setInputText(initialContext.initialPrompt);
+    if (initialContext.prefetchedSyllabusNotes) {
+      setSyllabusNotes(initialContext.prefetchedSyllabusNotes.slice(0, 11500));
+      setNotesCount(1);
+    }
+    if (initialContext.initialPrompt !== undefined && !initialContext.autoSend) {
+      const nextPrompt = initialContext.initialPrompt;
+      setInputByMode((prev) => ({ ...prev, [targetMode]: nextPrompt }));
     }
   }, [initialContext, mathSubject?.id]);
 
@@ -238,8 +645,18 @@ export function AiTutorScreen({
       .then(({ data, error }) => {
         if (!active) return;
         if (error || !data || data.length === 0) {
-          setSyllabusNotes('');
-          setNotesCount(0);
+          if (
+            initialContext?.prefetchedSyllabusNotes &&
+            selectedTopicId === initialContext.topicId
+          ) {
+            setSyllabusNotes(
+              initialContext.prefetchedSyllabusNotes.slice(0, 11500)
+            );
+            setNotesCount(1);
+          } else {
+            setSyllabusNotes('');
+            setNotesCount(0);
+          }
           setNotesLoading(false);
           return;
         }
@@ -276,11 +693,17 @@ export function AiTutorScreen({
     return () => {
       active = false;
     };
-  }, [selectedTopicId, selectedUnitId, topics]);
+  }, [
+    selectedTopicId,
+    selectedUnitId,
+    topics,
+    initialContext?.prefetchedSyllabusNotes,
+    initialContext?.topicId,
+  ]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages, sending]);
+  }, [messages, sending, mode]);
 
   const selectedSubject = orderedSubjects.find(
     (s) => s.id === selectedSubjectId
@@ -290,114 +713,408 @@ export function AiTutorScreen({
 
   const handleModeSwitch = (nextMode: AiMode) => {
     setMode(nextMode);
-    setRequestError(null);
     if (nextMode === 'math' && mathSubject && !selectedSubjectId) {
       setSelectedSubjectId(mathSubject.id);
     }
   };
 
-  const sendPrompt = async (promptText: string) => {
-    const cleaned = promptText.trim();
-    if (!cleaned || sending) return;
+  const updateAssistantMessage = (
+    targetMode: AiMode,
+    messageId: string,
+    updater: (prev: TutorMessage) => TutorMessage
+  ) => {
+    setMessagesByMode((prev) => ({
+      ...prev,
+      [targetMode]: prev[targetMode].map((m) =>
+        m.id === messageId ? updater(m) : m
+      ),
+    }));
+  };
 
-    setRequestError(null);
-    const userMsg: TutorMessage = {
-      id: `u-${Date.now()}`,
-      role: 'user',
-      mode,
-      text: cleaned,
-    };
-
-    const nextHistory = [...messages, userMsg]
-      .filter((m) => m.mode === mode)
-      .slice(-6)
-      .map((m) => ({
-        role: m.role,
-        text: m.role === 'user' ? m.text : m.finalAnswer || m.text,
-      }));
-
-    setMessages((prev) => [...prev, userMsg]);
-    setInputText('');
-    setSending(true);
+  const streamTutorResponse = async (
+    targetMessageId: string,
+    request: RetryRequestPayload,
+    historyForRequest: { role: 'user' | 'model'; text: string }[]
+  ) => {
+    const activeSyllabusNotes = (request.overrideNotes || syllabusNotes || '')
+      .trim()
+      .slice(0, 11500);
 
     try {
       const response = await fetch('/api/ai/tutor', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          question: cleaned,
-          mode,
-          subjectCode: selectedSubject?.code ?? (mode === 'math' ? 'BCAM112' : ''),
+          question: request.promptText,
+          mode: request.mode,
+          studyPreset: request.studyPreset,
+          subjectCode:
+            selectedSubject?.code ??
+            (request.mode === 'math' ? 'BCAM112' : ''),
           subjectTitle:
             selectedSubject?.title ??
-            (mode === 'math' ? 'Basic Mathematics I' : ''),
+            (request.mode === 'math' ? 'Basic Mathematics I' : ''),
           unitTitle: selectedUnit
             ? `Unit ${selectedUnit.unit_number}: ${selectedUnit.title}`
             : '',
           topicTitle: selectedTopic?.title ?? '',
-          syllabusNotes,
-          history: nextHistory.slice(0, -1),
+          syllabusNotes: activeSyllabusNotes,
+          history: historyForRequest,
         }),
       });
 
-      const data = (await response.json()) as {
-        error?: string;
-        mode?: AiMode;
-        answerMarkdown?: string;
-        includesBeyondSyllabus?: boolean;
-        beyondSyllabusSummary?: string;
-        csExample?: string;
-        followUpSuggestions?: string[];
-        topicCategory?: string;
-        given?: string;
-        formulaOrConcept?: string;
-        steps?: string[];
-        finalAnswer?: string;
-        verification?: TutorMessage['verification'];
-      };
+      const contentType = response.headers.get('content-type') || '';
 
-      if (!response.ok || data.error) {
-        setRequestError(data.error || 'Could not reach AI Tutor right now.');
-        setSending(false);
+      if (
+        !response.ok ||
+        contentType.includes('application/json') ||
+        !contentType.includes('text/event-stream')
+      ) {
+        const rawBody = await response.text().catch(() => '');
+        let parsedError = '';
+        try {
+          const errJson = JSON.parse(rawBody) as {
+            error?: string;
+            message?: string;
+            detail?: string;
+          };
+          parsedError = (
+            errJson.error ||
+            errJson.message ||
+            errJson.detail ||
+            ''
+          ).trim();
+        } catch {
+          // Non-JSON response body
+        }
+
+        const statusPrefix = `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`;
+        let errorMessage: string;
+        if (parsedError) {
+          errorMessage = /^HTTP \d{3}\b/.test(parsedError)
+            ? parsedError
+            : `${statusPrefix}: ${parsedError}`;
+        } else if (contentType.includes('text/html')) {
+          errorMessage = `${statusPrefix}: /api/ai/tutor returned HTML instead of an AI stream. Verify the backend server is running and VITE_GEMINI_API_KEY or GEMINI_API_KEY is configured.`;
+        } else {
+          const snippet = rawBody.trim().replace(/\s+/g, ' ').slice(0, 240);
+          errorMessage = snippet
+            ? `${statusPrefix}: ${snippet}`
+            : `${statusPrefix}: Empty response from AI service.`;
+        }
+
+        updateAssistantMessage(request.mode, targetMessageId, (m) => ({
+          ...m,
+          isStreaming: false,
+          error: errorMessage,
+        }));
         return;
       }
 
-      if (mode === 'math') {
-        const mathMsg: TutorMessage = {
-          id: `m-${Date.now()}`,
-          role: 'model',
-          mode: 'math',
-          text: data.finalAnswer || '',
-          includesBeyondSyllabus: data.includesBeyondSyllabus,
-          topicCategory: data.topicCategory,
-          given: data.given,
-          formulaOrConcept: data.formulaOrConcept,
-          steps: data.steps,
-          finalAnswer: data.finalAnswer,
-          verification: data.verification,
-        };
-        setMessages((prev) => [...prev, mathMsg]);
-      } else {
-        const tutorMsg: TutorMessage = {
-          id: `m-${Date.now()}`,
-          role: 'model',
-          mode: 'tutor',
-          text: data.answerMarkdown || '',
-          includesBeyondSyllabus: data.includesBeyondSyllabus,
-          beyondSyllabusSummary: data.beyondSyllabusSummary,
-          csExample: data.csExample,
-          followUpSuggestions: data.followUpSuggestions,
-        };
-        setMessages((prev) => [...prev, tutorMsg]);
+      if (!response.body) {
+        updateAssistantMessage(request.mode, targetMessageId, (m) => ({
+          ...m,
+          isStreaming: false,
+          error: `HTTP ${response.status}: Streaming response body was unavailable. Please retry.`,
+        }));
+        return;
       }
-    } catch {
-      setRequestError(
-        'Network error while contacting the AI Tutor. Please verify your connection.'
-      );
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let sseBuffer = '';
+      let rawUnexpectedText = '';
+      let streamErrorReceived = false;
+      let streamDoneReceived = false;
+      let receivedContent = false;
+
+      const handleSsePayload = (rawEvent: string) => {
+        const lines = rawEvent
+          .split('\n')
+          .filter((l) => l.startsWith('data:'))
+          .map((l) => l.slice(5).trimStart());
+        if (lines.length === 0) {
+          const plain = rawEvent.trim();
+          if (plain && !plain.startsWith(':') && rawUnexpectedText.length < 300) {
+            rawUnexpectedText += (rawUnexpectedText ? ' ' : '') + plain;
+          }
+          return;
+        }
+
+        const jsonStr = lines.join('\n');
+        let evt: {
+          type?: string;
+          status?: number;
+          text?: string;
+          error?: string;
+          model?: string;
+          sources?: GroundingSource[];
+          payload?: {
+            mode?: AiMode;
+            studyPreset?: AiStudyPreset;
+            answerMarkdown?: string;
+            includesBeyondSyllabus?: boolean;
+            beyondSyllabusSummary?: string;
+            followUpSuggestions?: string[];
+            quizQuestions?: AiQuizQuestionItem[];
+            flashcards?: AiFlashcardItem[];
+            topicCategory?: string;
+            given?: string;
+            formulaOrConcept?: string;
+            steps?: string[];
+            finalAnswer?: string;
+            verification?: TutorMessage['verification'];
+          };
+        };
+
+        try {
+          evt = JSON.parse(jsonStr);
+        } catch {
+          if (rawUnexpectedText.length < 300) {
+            rawUnexpectedText += (rawUnexpectedText ? ' ' : '') + jsonStr;
+          }
+          return;
+        }
+
+        if (evt.type === 'delta' && typeof evt.text === 'string') {
+          receivedContent = true;
+          const delta = evt.text;
+          updateAssistantMessage(request.mode, targetMessageId, (m) => ({
+            ...m,
+            text: m.text + delta,
+            isStreaming: true,
+            error: undefined,
+          }));
+        } else if (evt.type === 'sources' && Array.isArray(evt.sources)) {
+          const sources = evt.sources;
+          updateAssistantMessage(request.mode, targetMessageId, (m) => ({
+            ...m,
+            sources,
+          }));
+        } else if (evt.type === 'structured' && evt.payload) {
+          receivedContent = true;
+          const payload = evt.payload;
+          updateAssistantMessage(request.mode, targetMessageId, (m) => {
+            if (payload.mode === 'math') {
+              return {
+                ...m,
+                mode: 'math',
+                text: payload.finalAnswer || '',
+                includesBeyondSyllabus: payload.includesBeyondSyllabus,
+                topicCategory: payload.topicCategory,
+                given: payload.given,
+                formulaOrConcept: payload.formulaOrConcept,
+                steps: payload.steps,
+                finalAnswer: payload.finalAnswer,
+                verification: payload.verification,
+              };
+            }
+            return {
+              ...m,
+              mode: 'tutor',
+              studyPreset: payload.studyPreset ?? m.studyPreset,
+              text: payload.answerMarkdown || '',
+              includesBeyondSyllabus: payload.includesBeyondSyllabus,
+              beyondSyllabusSummary: payload.beyondSyllabusSummary,
+              followUpSuggestions: payload.followUpSuggestions,
+              quizQuestions: payload.quizQuestions,
+              flashcards: payload.flashcards,
+            };
+          });
+        } else if (evt.type === 'error') {
+          streamErrorReceived = true;
+          const rawErr = (evt.error || 'AI service returned an error.').trim();
+          const formattedErr =
+            evt.status && !/^HTTP \d{3}\b/.test(rawErr)
+              ? `HTTP ${evt.status}: ${rawErr}`
+              : rawErr;
+          updateAssistantMessage(request.mode, targetMessageId, (m) => ({
+            ...m,
+            isStreaming: false,
+            error: formattedErr,
+          }));
+        } else if (evt.type === 'done') {
+          streamDoneReceived = true;
+          updateAssistantMessage(request.mode, targetMessageId, (m) => ({
+            ...m,
+            isStreaming: false,
+            modelUsed: evt.model || m.modelUsed,
+            sources:
+              Array.isArray(evt.sources) && evt.sources.length > 0
+                ? evt.sources
+                : m.sources,
+          }));
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        sseBuffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+
+        let boundaryIdx = sseBuffer.indexOf('\n\n');
+        while (boundaryIdx !== -1) {
+          const rawEvent = sseBuffer.slice(0, boundaryIdx);
+          sseBuffer = sseBuffer.slice(boundaryIdx + 2);
+          if (rawEvent.trim()) {
+            handleSsePayload(rawEvent);
+          }
+          boundaryIdx = sseBuffer.indexOf('\n\n');
+        }
+      }
+
+      const trailing = sseBuffer.trim();
+      if (trailing) {
+        handleSsePayload(trailing);
+      }
+
+      if (!streamDoneReceived && !streamErrorReceived) {
+        const statusPrefix = `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`;
+        const unexpectedSnippet = rawUnexpectedText
+          .trim()
+          .replace(/\s+/g, ' ')
+          .slice(0, 240);
+        const detail = unexpectedSnippet
+          ? unexpectedSnippet
+          : 'AI stream closed before completing (check Gemini API key, quota limit, or model availability).';
+        updateAssistantMessage(request.mode, targetMessageId, (m) => ({
+          ...m,
+          isStreaming: false,
+          error: receivedContent ? m.error : `${statusPrefix}: ${detail}`,
+        }));
+      }
+    } catch (err) {
+      const errorMessage =
+        err instanceof Error
+          ? err.message
+          : 'Network error while contacting the AI Tutor. Please verify your connection.';
+      updateAssistantMessage(request.mode, targetMessageId, (m) => ({
+        ...m,
+        isStreaming: false,
+        error: errorMessage,
+      }));
     } finally {
-      setSending(false);
+      setSendingByMode((prev) => ({ ...prev, [request.mode]: false }));
     }
   };
+
+  const sendPrompt = async (
+    promptText: string,
+    studyPreset?: AiStudyPreset,
+    overrideNotes?: string,
+    explicitMode?: AiMode
+  ) => {
+    const targetMode = explicitMode ?? mode;
+    const cleaned = promptText.trim();
+    if (!cleaned || sendingByMode[targetMode]) return;
+
+    const now = Date.now();
+    const userMsg: TutorMessage = {
+      id: `u-${now}`,
+      role: 'user',
+      mode: targetMode,
+      studyPreset,
+      text: cleaned,
+    };
+
+    const retryPayload: RetryRequestPayload = {
+      promptText: cleaned,
+      studyPreset,
+      overrideNotes,
+      mode: targetMode,
+    };
+
+    const assistantId = `m-${now + 1}`;
+    const placeholderMsg: TutorMessage = {
+      id: assistantId,
+      role: 'model',
+      mode: targetMode,
+      studyPreset,
+      text: '',
+      isStreaming: true,
+      sources: [],
+      retryPayload,
+    };
+
+    const historyForRequest = messagesByMode[targetMode]
+      .filter((m) => m.mode === targetMode && !m.error && (m.finalAnswer || m.text))
+      .slice(-6)
+      .map((m) => ({
+        role: m.role,
+        text: m.role === 'user' ? m.text : m.finalAnswer || m.text,
+      }));
+
+    setMessagesByMode((prev) => ({
+      ...prev,
+      [targetMode]: [...prev[targetMode], userMsg, placeholderMsg],
+    }));
+    setInputByMode((prev) => ({ ...prev, [targetMode]: '' }));
+    setSendingByMode((prev) => ({ ...prev, [targetMode]: true }));
+
+    await streamTutorResponse(assistantId, retryPayload, historyForRequest);
+  };
+
+  const handleRetryMessage = async (failedMsg: TutorMessage) => {
+    const targetMode = failedMsg.mode;
+    if (sendingByMode[targetMode] || !failedMsg.retryPayload) return;
+
+    const modeMessages = messagesByMode[targetMode];
+    const msgIndex = modeMessages.findIndex((m) => m.id === failedMsg.id);
+    const priorMessages = msgIndex >= 0 ? modeMessages.slice(0, msgIndex) : modeMessages;
+    const historyForRequest = priorMessages
+      .filter(
+        (m) =>
+          m.mode === targetMode &&
+          !m.error &&
+          (m.finalAnswer || m.text)
+      )
+      .slice(0, -1) // exclude the matching user turn that triggered this bubble
+      .slice(-6)
+      .map((m) => ({
+        role: m.role,
+        text: m.role === 'user' ? m.text : m.finalAnswer || m.text,
+      }));
+
+    setSendingByMode((prev) => ({ ...prev, [targetMode]: true }));
+    updateAssistantMessage(targetMode, failedMsg.id, (m) => ({
+      ...m,
+      text: '',
+      isStreaming: true,
+      error: undefined,
+      sources: [],
+      quizQuestions: undefined,
+      flashcards: undefined,
+      followUpSuggestions: undefined,
+      given: undefined,
+      formulaOrConcept: undefined,
+      steps: undefined,
+      finalAnswer: undefined,
+      verification: undefined,
+    }));
+
+    await streamTutorResponse(
+      failedMsg.id,
+      failedMsg.retryPayload,
+      historyForRequest
+    );
+  };
+
+  // Auto-run one-tap study kit actions launched from Topic Reader once context settles
+  useEffect(() => {
+    if (!initialContext?.autoSend || !initialContext.initialPrompt) return;
+    const launchKey = `${initialContext.topicId ?? ''}|${initialContext.studyPreset ?? ''}|${initialContext.initialPrompt}`;
+    if (autoSentKeyRef.current === launchKey) return;
+    if (unitsLoading || topicsLoading) return;
+    if (!initialContext.prefetchedSyllabusNotes && notesLoading) return;
+
+    autoSentKeyRef.current = launchKey;
+    void sendPrompt(
+      initialContext.initialPrompt,
+      initialContext.studyPreset,
+      initialContext.prefetchedSyllabusNotes,
+      initialContext.mode ?? 'tutor'
+    );
+  });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -426,7 +1143,9 @@ export function AiTutorScreen({
           {messages.length > 0 && (
             <button
               type="button"
-              onClick={() => setMessages([])}
+              onClick={() =>
+                setMessagesByMode((prev) => ({ ...prev, [mode]: [] }))
+              }
               aria-label="Clear chat"
               className="min-h-[36px] px-2.5 rounded-xl bg-white dark:bg-[#17243A] border border-slate-200 dark:border-[#293950] text-xs font-semibold text-slate-600 dark:text-[#A7B4C7] hover:dark:text-[#F1F5F9] hover:dark:bg-[#111C2E] inline-flex items-center gap-1 active:scale-95 shrink-0"
             >
@@ -594,10 +1313,10 @@ export function AiTutorScreen({
                   if (chip.prefillOnly) {
                     setInputText(chip.prompt + ' ');
                   } else {
-                    void sendPrompt(chip.prompt);
+                    void sendPrompt(chip.prompt, chip.preset);
                   }
                 }}
-                className="min-h-[36px] px-3 rounded-full bg-white dark:bg-[#17243A] border border-slate-200 dark:border-[#293950] text-xs font-semibold text-[#0F2747] dark:text-[#73A8FF] hover:bg-blue-50 dark:hover:bg-[#19365F]/70 active:scale-95 transition-all whitespace-nowrap shrink-0 disabled:opacity-50"
+                className="min-h-[36px] px-3 rounded-xl bg-white dark:bg-[#17243A] border border-slate-200 dark:border-[#293950] text-xs font-semibold text-[#0F2747] dark:text-[#73A8FF] hover:bg-blue-50 dark:hover:bg-[#19365F]/70 active:scale-95 transition-all whitespace-nowrap shrink-0 disabled:opacity-50"
               >
                 {chip.label}
               </button>
@@ -620,7 +1339,7 @@ export function AiTutorScreen({
         )}
 
         {/* Conversation Feed */}
-        <div className="flex-1 space-y-3">
+        <div className="flex-1 min-w-0 space-y-3">
           {messages.length === 0 && !sending && (
             <div className="bg-white dark:bg-[#17243A] rounded-3xl p-5 border border-slate-100 dark:border-[#293950] shadow-xs text-center space-y-2.5">
               <div
@@ -643,7 +1362,7 @@ export function AiTutorScreen({
               </h2>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-[#A7B4C7] leading-relaxed max-w-md mx-auto">
                 {mode === 'math'
-                  ? 'Solve Truth Tables, Sets, Matrices, Determinants, Vectors, and Combinatorics with structured steps and deterministic mathjs verification.'
+                  ? 'Solve Truth Tables, Sets, Matrices, Determinants, Vectors, and Combinatorics with structured steps, formula explanations, and deterministic verification.'
                   : 'Ask any question across BCAN111–BCAC115. Responses prioritize your approved syllabus notes and clearly mark any supplementary material.'}
               </p>
             </div>
@@ -660,13 +1379,113 @@ export function AiTutorScreen({
               );
             }
 
-            // Math Solver Structured Card
+            // Math Solver Card (supports both streamed conceptual Markdown & structured verified output)
             if (msg.mode === 'math') {
+              const hasStructuredPayload = Boolean(
+                msg.given ||
+                  msg.finalAnswer ||
+                  (msg.steps && msg.steps.length > 0)
+              );
+
+              if (msg.isStreaming && !hasStructuredPayload && !msg.text && !msg.error) {
+                return (
+                  <article
+                    key={msg.id}
+                    className="bg-white dark:bg-[#17243A] rounded-3xl p-4 sm:p-5 border border-slate-100 dark:border-[#293950] shadow-sm flex items-center gap-2.5 text-xs font-semibold text-slate-600 dark:text-[#A7B4C7]"
+                  >
+                    <Loader2
+                      size={16}
+                      className="animate-spin text-[#0F2747] dark:text-[#73A8FF] shrink-0"
+                    />
+                    <span>Solving step-by-step...</span>
+                  </article>
+                );
+              }
+
+              if (!hasStructuredPayload) {
+                return (
+                  <article
+                    key={msg.id}
+                    className="min-w-0 max-w-full overflow-hidden bg-white dark:bg-[#17243A] rounded-3xl p-4 sm:p-5 border border-slate-100 dark:border-[#293950] shadow-sm space-y-3"
+                  >
+                    {!msg.error && (
+                      <div className="flex items-center justify-between flex-wrap gap-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#EBF1F9] dark:bg-[#19365F] text-[#0F2747] dark:text-[#73A8FF] px-2.5 py-0.5 text-[11px] font-bold">
+                          <Calculator size={12} />
+                          <span>Math Mentor (BCAM112)</span>
+                        </span>
+                        {msg.isStreaming && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 dark:text-[#A7B4C7]">
+                            <Loader2 size={11} className="animate-spin" />
+                            <span>Streaming</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {msg.text && <AiMarkdownRenderer markdown={msg.text} />}
+
+                    {msg.error && (
+                      <div
+                        role="alert"
+                        className="rounded-2xl p-3.5 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 space-y-2.5"
+                      >
+                        <div className="flex items-start gap-2.5 text-xs sm:text-sm text-rose-700 dark:text-rose-200">
+                          <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                          <p className="leading-relaxed select-text break-words">
+                            {msg.error}
+                          </p>
+                        </div>
+                        {msg.retryPayload && (
+                          <button
+                            type="button"
+                            disabled={sending}
+                            onClick={() => void handleRetryMessage(msg)}
+                            className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-xl bg-white dark:bg-[#17243A] border border-rose-200 dark:border-rose-700 text-xs font-bold text-rose-700 dark:text-rose-200 hover:bg-rose-100/70 dark:hover:bg-rose-900/40 active:scale-95 transition-all disabled:opacity-50"
+                          >
+                            <RotateCcw size={13} />
+                            <span>Retry</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                );
+              }
+
+              if (msg.error) {
+                return (
+                  <article
+                    key={msg.id}
+                    role="alert"
+                    className="bg-white dark:bg-[#17243A] rounded-3xl p-4 sm:p-5 border border-rose-200 dark:border-rose-800/70 shadow-sm space-y-3"
+                  >
+                    <div className="flex items-start gap-2.5 text-xs sm:text-sm text-rose-700 dark:text-rose-300">
+                      <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                      <p className="leading-relaxed select-text break-words">
+                        {msg.error}
+                      </p>
+                    </div>
+                    {msg.retryPayload && (
+                      <button
+                        type="button"
+                        disabled={sending}
+                        onClick={() => void handleRetryMessage(msg)}
+                        className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-xs font-bold text-rose-700 dark:text-rose-200 hover:bg-rose-100 dark:hover:bg-rose-950 active:scale-95 transition-all disabled:opacity-50"
+                      >
+                        <RotateCcw size={13} />
+                        <span>Retry</span>
+                      </button>
+                    )}
+                  </article>
+                );
+              }
+
               const isVerified = Boolean(msg.verification?.verified);
               return (
                 <article
                   key={msg.id}
-                  className="bg-white dark:bg-[#17243A] rounded-3xl p-4 sm:p-5 border border-slate-100 dark:border-[#293950] shadow-sm space-y-3.5"
+                  className="min-w-0 max-w-full overflow-hidden bg-white dark:bg-[#17243A] rounded-3xl p-4 sm:p-5 border border-slate-100 dark:border-[#293950] shadow-sm space-y-3.5"
                 >
                   {/* Badges Row */}
                   <div className="flex items-center flex-wrap gap-1.5">
@@ -817,26 +1636,40 @@ export function AiTutorScreen({
               );
             }
 
-            // Syllabus-Grounded AI Tutor Message Card
+            // Streaming / ChatGPT-style AI Tutor Message Card
             return (
               <article
                 key={msg.id}
-                className="bg-white dark:bg-[#17243A] rounded-3xl p-4 sm:p-5 border border-slate-100 dark:border-[#293950] shadow-sm space-y-3"
+                className="min-w-0 max-w-full overflow-hidden bg-white dark:bg-[#17243A] rounded-3xl p-4 sm:p-5 border border-slate-100 dark:border-[#293950] shadow-sm space-y-3"
               >
-                {/* Grounding Badge */}
-                <div className="flex items-center flex-wrap gap-1.5">
-                  {msg.includesBeyondSyllabus ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 px-2.5 py-0.5 text-[11px] font-bold">
-                      <AlertCircle size={12} />
-                      <span>Beyond Syllabus / Supplementary</span>
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 px-2.5 py-0.5 text-[11px] font-bold">
-                      <BookOpenCheck size={12} />
-                      <span>Aligned with FWU Syllabus</span>
-                    </span>
-                  )}
-                </div>
+                {/* Grounding / Context Header */}
+                {!msg.error && (
+                  <div className="flex items-center justify-between flex-wrap gap-1.5">
+                    {msg.includesBeyondSyllabus ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 px-2.5 py-0.5 text-[11px] font-bold">
+                        <AlertCircle size={12} />
+                        <span>Beyond Syllabus / Supplementary</span>
+                      </span>
+                    ) : notesCount > 0 ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 px-2.5 py-0.5 text-[11px] font-bold">
+                        <BookOpenCheck size={12} />
+                        <span>Aligned with FWU Syllabus</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#EBF1F9] dark:bg-[#19365F] text-[#0F2747] dark:text-[#73A8FF] px-2.5 py-0.5 text-[11px] font-bold">
+                        <Sparkles size={12} />
+                        <span>Smart Learning AI</span>
+                      </span>
+                    )}
+
+                    {msg.isStreaming && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 dark:text-[#A7B4C7]">
+                        <Loader2 size={11} className="animate-spin" />
+                        <span>Streaming</span>
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 {msg.includesBeyondSyllabus && msg.beyondSyllabusSummary && (
                   <p className="text-[11px] text-amber-800 dark:text-amber-300 bg-amber-50/70 dark:bg-amber-950/30 rounded-xl px-3 py-1.5">
@@ -844,18 +1677,79 @@ export function AiTutorScreen({
                   </p>
                 )}
 
-                <MarkdownRenderer markdown={msg.text} fontSize="small" />
-
-                {msg.csExample && (
-                  <div className="rounded-2xl p-3.5 bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200/70 dark:border-[#293950] space-y-1.5">
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-[#0F2747] dark:text-[#73A8FF]">
-                      <Code2 size={14} />
-                      <span>Computer Science Connection</span>
-                    </div>
-                    <MarkdownRenderer
-                      markdown={msg.csExample}
-                      fontSize="small"
+                {msg.isStreaming && !msg.text && !msg.error && (
+                  <div className="flex items-center gap-2.5 py-1 text-xs font-medium text-slate-500 dark:text-[#A7B4C7]">
+                    <Loader2
+                      size={15}
+                      className="animate-spin text-[#0F2747] dark:text-[#73A8FF]"
                     />
+                    <span>
+                      {msg.studyPreset === 'quiz_5'
+                        ? 'Building 5-question quiz...'
+                        : msg.studyPreset === 'flashcards'
+                          ? 'Preparing active-recall flashcards...'
+                          : 'Searching web & drafting exam-ready answer...'}
+                    </span>
+                  </div>
+                )}
+
+                {msg.text && <AiMarkdownRenderer markdown={msg.text} />}
+
+                {msg.error && (
+                  <div
+                    role="alert"
+                    className="rounded-2xl p-3.5 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 space-y-2.5"
+                  >
+                    <div className="flex items-start gap-2 text-xs sm:text-sm text-rose-700 dark:text-rose-200">
+                      <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                      <p className="leading-relaxed select-text break-words">
+                        {msg.error}
+                      </p>
+                    </div>
+                    {msg.retryPayload && (
+                      <button
+                        type="button"
+                        disabled={sending}
+                        onClick={() => void handleRetryMessage(msg)}
+                        className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-xl bg-white dark:bg-[#17243A] border border-rose-200 dark:border-rose-700 text-xs font-bold text-rose-700 dark:text-rose-200 hover:bg-rose-100/70 dark:hover:bg-rose-900/40 active:scale-95 transition-all disabled:opacity-50"
+                      >
+                        <RotateCcw size={13} />
+                        <span>Retry</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {msg.quizQuestions && msg.quizQuestions.length > 0 && (
+                  <AiQuizBlock questions={msg.quizQuestions} />
+                )}
+
+                {msg.flashcards && msg.flashcards.length > 0 && (
+                  <AiFlashcardDeck cards={msg.flashcards} />
+                )}
+
+                {msg.sources && msg.sources.length > 0 && (
+                  <div className="pt-2.5 border-t border-slate-100 dark:border-[#293950] space-y-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#A7B4C7]">
+                      <Globe size={12} className="text-[#0F2747] dark:text-[#73A8FF]" />
+                      <span>Sources</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {msg.sources.map((src, srcIdx) => (
+                        <a
+                          key={src.uri || srcIdx}
+                          href={src.uri}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 max-w-full rounded-xl px-2.5 py-1.5 bg-[#F6F8FC] dark:bg-[#111C2E] hover:bg-blue-50 dark:hover:bg-[#19365F] border border-slate-200/80 dark:border-[#293950] text-[11px] font-semibold text-[#0F2747] dark:text-[#73A8FF] transition-colors"
+                        >
+                          <span className="truncate max-w-[200px] sm:max-w-[240px]">
+                            {src.title}
+                          </span>
+                          <ExternalLink size={11} className="shrink-0 opacity-75" />
+                        </a>
+                      ))}
+                    </div>
                   </div>
                 )}
 
@@ -878,29 +1772,6 @@ export function AiTutorScreen({
               </article>
             );
           })}
-
-          {sending && (
-            <div className="bg-white dark:bg-[#17243A] rounded-2xl p-4 border border-slate-100 dark:border-[#293950] shadow-xs flex items-center gap-2.5 text-xs font-semibold text-slate-600 dark:text-[#A7B4C7]">
-              <Loader2
-                size={16}
-                className="animate-spin text-[#0F2747] dark:text-[#73A8FF]"
-              />
-              <span>
-                {mode === 'math'
-                  ? 'Solving & verifying with mathjs...'
-                  : 'Consulting FWU syllabus notes...'}
-              </span>
-            </div>
-          )}
-
-          {requestError && (
-            <div
-              role="alert"
-              className="rounded-2xl p-3.5 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300"
-            >
-              {requestError}
-            </div>
-          )}
 
           <div ref={bottomRef} />
         </div>

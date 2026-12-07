@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Bookmark,
   BookOpen,
+  BookOpenCheck,
   BookOpenText,
   Calendar,
   Check,
@@ -14,13 +15,14 @@ import {
   Download,
   Flag,
   Highlighter,
+  Layers,
   Lightbulb,
+  ListChecks,
   ListTree,
   RotateCcw,
   Search,
   Share2,
   Sparkles,
-  Target,
   WifiOff,
   X,
   XCircle,
@@ -31,6 +33,7 @@ import {
   useTopicQuestions,
 } from '../hooks/useAcademicData';
 import type {
+  AiStudyPreset,
   OfflineNoteRecord,
   QuestionOptionKey,
   ReaderFontSize,
@@ -78,7 +81,14 @@ interface TopicReaderScreenProps {
   onRemoveOfflineNote: () => void;
   onAddHighlight: (text: string) => boolean;
   onRecordStudySeconds: (seconds: number) => void;
-  onAskAi: (selectedSnippet?: string) => void;
+  onAskAi: (
+    selectedSnippet?: string,
+    options?: {
+      studyPreset?: AiStudyPreset;
+      autoSend?: boolean;
+      prefetchedSyllabusNotes?: string;
+    }
+  ) => void;
   onMarkCompleted: () => Promise<{ error: string | null }>;
   onOpenPrevTopic: (topic: Topic) => void;
   onOpenNextTopic: (topic: Topic) => void;
@@ -304,7 +314,7 @@ export function TopicReaderScreen({
     setActionError(null);
     const plainPreview = resolvedMarkdown
       ? stripMarkdownFormatting(effectiveNotesMarkdown).slice(0, 420)
-      : topic.learning_objectives?.join(' • ') || '';
+      : '';
     const shareTitle = `${subject.code} · Unit ${unit.unit_number}: ${topic.title}`;
     const shareBody = `${shareTitle}\n\n${plainPreview}${
       plainPreview.length >= 420 ? '...' : ''
@@ -611,6 +621,109 @@ export function TopicReaderScreen({
           </button>
         </div>
 
+        {/* One-Tap AI Study Kit: Smart Notes, 5-Question Quiz, Flashcards, Question Bank */}
+        {!readingMode && (
+          <section
+            aria-label="One-tap AI study tools"
+            className="rounded-2xl p-2.5 bg-white dark:bg-[#17243A] border border-slate-200/80 dark:border-[#293950] shadow-xs space-y-2 select-none"
+          >
+            <div className="flex items-center justify-between px-1">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#0F2747] dark:text-[#73A8FF]">
+                <Sparkles size={12} />
+                <span>One-Tap AI Study Kit</span>
+              </span>
+              <span className="text-[11px] font-medium text-slate-400 dark:text-[#A7B4C7]">
+                Grounded in this topic
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onAskAi(
+                    `Generate Smart Notes for "${topic.title}" (${subject.code} · Unit ${unit.unit_number}).`,
+                    {
+                      studyPreset: 'smart_notes',
+                      autoSend: true,
+                      prefetchedSyllabusNotes: resolvedMarkdown || undefined,
+                    }
+                  )
+                }
+                className="min-h-[40px] px-2.5 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200/80 dark:border-[#293950] hover:bg-blue-50 dark:hover:bg-[#19365F] text-xs font-semibold text-[#0F2747] dark:text-[#F1F5F9] inline-flex items-center justify-center gap-1.5 transition-all active:scale-95 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2747] dark:focus-visible:ring-[#73A8FF]"
+              >
+                <Sparkles
+                  size={14}
+                  className="text-blue-600 dark:text-[#73A8FF] shrink-0"
+                />
+                <span>Smart Notes</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onAskAi(
+                    `Generate a 5-question MCQ quiz on "${topic.title}" (${subject.code} · Unit ${unit.unit_number}).`,
+                    {
+                      studyPreset: 'quiz_5',
+                      autoSend: true,
+                      prefetchedSyllabusNotes: resolvedMarkdown || undefined,
+                    }
+                  )
+                }
+                className="min-h-[40px] px-2.5 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200/80 dark:border-[#293950] hover:bg-emerald-50 dark:hover:bg-[#19365F] text-xs font-semibold text-[#0F2747] dark:text-[#F1F5F9] inline-flex items-center justify-center gap-1.5 transition-all active:scale-95 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2747] dark:focus-visible:ring-[#73A8FF]"
+              >
+                <ListChecks
+                  size={14}
+                  className="text-emerald-600 dark:text-emerald-400 shrink-0"
+                />
+                <span>5-Question Quiz</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onAskAi(
+                    `Create active-recall flashcards for "${topic.title}" (${subject.code} · Unit ${unit.unit_number}).`,
+                    {
+                      studyPreset: 'flashcards',
+                      autoSend: true,
+                      prefetchedSyllabusNotes: resolvedMarkdown || undefined,
+                    }
+                  )
+                }
+                className="min-h-[40px] px-2.5 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200/80 dark:border-[#293950] hover:bg-amber-50 dark:hover:bg-[#19365F] text-xs font-semibold text-[#0F2747] dark:text-[#F1F5F9] inline-flex items-center justify-center gap-1.5 transition-all active:scale-95 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2747] dark:focus-visible:ring-[#73A8FF]"
+              >
+                <Layers
+                  size={14}
+                  className="text-amber-600 dark:text-amber-400 shrink-0"
+                />
+                <span>Flashcards</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onAskAi(
+                    `Generate an FWU exam Question Bank (1, 5, and 10 marks) for "${topic.title}" (${subject.code} · Unit ${unit.unit_number}).`,
+                    {
+                      studyPreset: 'question_bank',
+                      autoSend: true,
+                      prefetchedSyllabusNotes: resolvedMarkdown || undefined,
+                    }
+                  )
+                }
+                className="min-h-[40px] px-2.5 rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-slate-200/80 dark:border-[#293950] hover:bg-violet-50 dark:hover:bg-[#19365F] text-xs font-semibold text-[#0F2747] dark:text-[#F1F5F9] inline-flex items-center justify-center gap-1.5 transition-all active:scale-95 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2747] dark:focus-visible:ring-[#73A8FF]"
+              >
+                <BookOpenCheck
+                  size={14}
+                  className="text-violet-600 dark:text-[#73A8FF] shrink-0"
+                />
+                <span>Question Bank</span>
+              </button>
+            </div>
+          </section>
+        )}
+
         {/* Inline Search Bar */}
         {searchOpen && (
           <div className="rounded-2xl p-2.5 bg-white dark:bg-[#17243A] border border-slate-200/80 dark:border-[#293950] shadow-xs flex items-center gap-2">
@@ -805,29 +918,6 @@ export function TopicReaderScreen({
                     </span>
                   )}
                 </div>
-
-                {topic.learning_objectives &&
-                  topic.learning_objectives.length > 0 && (
-                    <div className="rounded-2xl bg-[#F6F8FC] dark:bg-[#111C2E] dark:border dark:border-[#293950] p-4 space-y-2">
-                      <div className="flex items-center gap-2 text-xs font-bold text-[#0F2747] dark:text-[#73A8FF]">
-                        <Target size={15} />
-                        <span>Learning Objectives</span>
-                      </div>
-                      <ul className="space-y-1.5 text-xs sm:text-sm text-slate-600 dark:text-[#F1F5F9]">
-                        {topic.learning_objectives.map((obj, idx) => (
-                          <li key={idx} className="flex items-start gap-2">
-                            <span
-                              aria-hidden="true"
-                              className="h-1.5 w-1.5 rounded-full bg-[#0F2747]/60 dark:bg-[#73A8FF] mt-2 shrink-0"
-                            />
-                            <span className="leading-relaxed select-text">
-                              {obj}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
 
                 {/* Collapsible Table of Contents */}
                 {noteHeadings.length > 0 && (

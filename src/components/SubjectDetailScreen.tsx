@@ -3,6 +3,7 @@ import {
   Calculator,
   CheckCircle2,
   ChevronRight,
+  ClipboardCheck,
   Terminal,
 } from 'lucide-react';
 import { useStudyFiles, useUnits } from '../hooks/useAcademicData';
@@ -22,6 +23,7 @@ interface SubjectDetailScreenProps {
   onSelectUnit: (unit: Unit) => void;
   onOpenMathSolver?: () => void;
   onOpenPythonLab?: () => void;
+  onOpenPracticeTests?: () => void;
 }
 
 export function SubjectDetailScreen({
@@ -31,6 +33,7 @@ export function SubjectDetailScreen({
   onSelectUnit,
   onOpenMathSolver,
   onOpenPythonLab,
+  onOpenPracticeTests,
 }: SubjectDetailScreenProps) {
   const { units, loading, error, refetch } = useUnits(subject.id);
   const {
@@ -151,6 +154,32 @@ export function SubjectDetailScreen({
               </div>
             </div>
             <ChevronRight size={18} className="text-slate-400 dark:text-[#A7B4C7] shrink-0" />
+          </button>
+        )}
+
+        {onOpenPracticeTests && (
+          <button
+            type="button"
+            onClick={onOpenPracticeTests}
+            className="w-full min-h-[54px] rounded-2xl px-4 py-3 bg-white dark:bg-[#17243A] border border-emerald-200/80 dark:border-[#293950] shadow-sm flex items-center justify-between gap-3 active:scale-[0.98] transition-all"
+          >
+            <div className="flex items-center gap-3 min-w-0 text-left">
+              <span className="h-10 w-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                <ClipboardCheck size={19} />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-slate-900 dark:text-[#F1F5F9] truncate">
+                  Practice &amp; Tests
+                </p>
+                <p className="text-xs text-slate-500 dark:text-[#A7B4C7] truncate">
+                  Unit MCQ Quizzes, FWU Test Papers &amp; Mock Tests
+                </p>
+              </div>
+            </div>
+            <ChevronRight
+              size={18}
+              className="text-slate-400 dark:text-[#A7B4C7] shrink-0"
+            />
           </button>
         )}
 

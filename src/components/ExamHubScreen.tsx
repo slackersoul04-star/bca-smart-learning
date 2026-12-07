@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   BookOpen,
   CheckCircle2,
+  ChevronRight,
   ClipboardCheck,
   Clock,
   Filter,
@@ -51,6 +52,7 @@ interface ExamHubScreenProps {
     time_taken_seconds: number;
   }) => Promise<{ attempt: QuizAttempt; error: string | null }>;
   onBack: () => void;
+  onOpenPracticeTests?: () => void;
   onExamActiveChange?: (active: boolean) => void;
   onRecordStudySeconds?: (subjectId: string | null, seconds: number) => void;
 }
@@ -126,6 +128,7 @@ export function ExamHubScreen({
   onRefetchAttempts,
   onSaveAttempt,
   onBack,
+  onOpenPracticeTests,
   onExamActiveChange,
   onRecordStudySeconds,
 }: ExamHubScreenProps) {
@@ -306,6 +309,29 @@ export function ExamHubScreen({
       </header>
 
       <div className="max-w-xl mx-auto px-4 pt-1 pb-8 space-y-4">
+        {onOpenPracticeTests && (
+          <button
+            type="button"
+            onClick={onOpenPracticeTests}
+            className="w-full text-left rounded-2xl p-4 bg-gradient-to-r from-[#0F2747] to-[#19365F] dark:from-[#19365F] dark:to-[#111C2E] border border-transparent dark:border-[#335688] text-white shadow-sm flex items-center justify-between gap-3 active:scale-[0.98] transition-all"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="h-10 w-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                <ClipboardCheck size={19} className="text-emerald-300" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-bold truncate">
+                  Practice &amp; Tests
+                </p>
+                <p className="text-xs text-blue-100/85 truncate">
+                  Unit MCQ Quizzes, FWU Test Papers &amp; Timed Mock Tests
+                </p>
+              </div>
+            </div>
+            <ChevronRight size={18} className="text-blue-100 shrink-0" />
+          </button>
+        )}
+
         {/* 1. 4 Clear Exam Modes */}
         <section aria-label="Exam modes" className="grid grid-cols-2 gap-2.5">
           {EXAM_MODES.map((item) => {
