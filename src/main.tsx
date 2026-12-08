@@ -1,8 +1,16 @@
-import {createRoot} from 'react-dom/client';
-import {registerSW} from 'virtual:pwa-register';
+import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 
-registerSW({immediate: true});
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  navigator.serviceWorker
+    .register('/sw.js', { scope: '/' })
+    .then((reg) => {
+      reg.update().catch(() => {});
+    })
+    .catch(() => {
+      // Ignore registration failure in restricted environments
+    });
+}
 
 createRoot(document.getElementById('root')!).render(<App />);

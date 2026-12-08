@@ -25,6 +25,7 @@ import type {
 import { ContentVersionStatusBadge } from './ContentVersionStatusBadge';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { EmptyStateCard, LoadingListSkeleton } from './StatusViews';
+import { publishAppNotification } from '../utils/pushNotifications';
 
 interface AdminReviewQueueProps {
   items: ContentVersion[];
@@ -221,6 +222,16 @@ export function AdminReviewQueue({
           version_number: version.version_number,
           comment: comment || null,
         },
+      });
+
+      await publishAppNotification({
+        title: `New Notes Published · ${subject?.code ?? 'BCA'}`,
+        body: `${topic?.title ?? 'Topic'} (v${version.version_number}) is now live.`,
+        subject_code: subject?.code ?? null,
+        material_type: 'notes',
+        target_route: subject?.code
+          ? `/?subject=${encodeURIComponent(subject.code)}`
+          : '/',
       });
     } else if (nextStatus === 'revision_required') {
       await logAuditAction({

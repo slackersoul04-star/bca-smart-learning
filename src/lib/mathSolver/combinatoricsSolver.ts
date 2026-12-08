@@ -415,7 +415,30 @@ export function solveRecurrenceRelation(params: {
 
   let closedForm = '';
 
-  if (Math.abs(constantD) > 1e-9) {
+  if (Math.abs(c2) < 1e-9 && Math.abs(constantD) > 1e-9) {
+    if (Math.abs(c1 - 1) < 1e-9) {
+      closedForm = `aₙ = ${formatMathNumber(a0, true)} + (${formatMathNumber(constantD, true)})·n`;
+      steps.push({
+        title: 'First-Order Arithmetic Recurrence Closed Form',
+        detail: `Since c₁ = 1 and d = ${formatMathNumber(constantD, true)}, each step adds ${formatMathNumber(constantD, true)} starting from a₀ = ${formatMathNumber(a0, true)}.`,
+        math: closedForm,
+      });
+    } else {
+      const p = constantD / (1 - c1);
+      const alpha = a0 - p;
+      closedForm = `aₙ = (${formatMathNumber(alpha, true)})·(${formatMathNumber(c1, true)})ⁿ ${p >= 0 ? '+' : '−'} ${formatMathNumber(Math.abs(p), true)}`;
+      steps.push({
+        title: 'Find Fixed-Point Particular Solution p = d / (1 − c₁)',
+        detail: `Solve p = ${formatMathNumber(c1, true)}p + ${formatMathNumber(constantD, true)} ⇒ p = ${formatMathNumber(p, true)}.`,
+        math: `p = ${formatMathNumber(constantD, true)} / (1 − ${formatMathNumber(c1, true)}) = ${formatMathNumber(p, true)}`,
+      });
+      steps.push({
+        title: 'Solve Initial Constant α = a₀ − p for Closed Form',
+        detail: `Write aₙ = α·(${formatMathNumber(c1, true)})ⁿ + p and substitute n = 0: α = ${formatMathNumber(a0, true)} − (${formatMathNumber(p, true)}) = ${formatMathNumber(alpha, true)}.`,
+        math: closedForm,
+      });
+    }
+  } else if (Math.abs(constantD) > 1e-9) {
     closedForm = 'Term sequence generated (non-homogeneous constant d ≠ 0)';
     steps.push({
       title: 'Non-Homogeneous Recurrence Note',

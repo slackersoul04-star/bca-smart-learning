@@ -112,7 +112,7 @@ function MatrixGridInline({ rows }: { rows: string[][] }) {
     <span className="inline-flex items-stretch align-middle mx-1 my-0.5 select-text">
       <span
         aria-hidden="true"
-        className="w-1.5 border-l-2 border-t-2 border-b-2 border-[#0F2747] dark:border-[#73A8FF] rounded-l-[2px]"
+        className="w-1.5 border-l-2 border-t-2 border-b-2 border-current rounded-l-[2px]"
       />
       <span
         className="inline-grid gap-x-2.5 gap-y-0.5 px-1.5 py-0.5 text-center font-mono-code text-xs font-semibold tabular-nums"
@@ -126,7 +126,7 @@ function MatrixGridInline({ rows }: { rows: string[][] }) {
       </span>
       <span
         aria-hidden="true"
-        className="w-1.5 border-r-2 border-t-2 border-b-2 border-[#0F2747] dark:border-[#73A8FF] rounded-r-[2px]"
+        className="w-1.5 border-r-2 border-t-2 border-b-2 border-current rounded-r-[2px]"
       />
     </span>
   );

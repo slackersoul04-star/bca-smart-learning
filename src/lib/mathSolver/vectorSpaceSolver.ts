@@ -68,11 +68,18 @@ export function solveAdvancedVectors(params: {
   const magB = normVec(vb);
   const dotAB = dotVec(va, vb);
 
+  const dotProducts = va.map((x, idx) => `(${formatMathNumber(x, true)})(${formatMathNumber(vb[idx] ?? 0, true)})`).join(' + ');
+  const dotTerms = va.map((x, idx) => formatMathNumber(x * (vb[idx] ?? 0), true)).join(' + ');
+  const sqTermsA = va.map((x) => `(${formatMathNumber(x, true)})²`).join(' + ');
+  const sqSumA = formatMathNumber(dotVec(va, va), true);
+  const sqTermsB = vb.map((x) => `(${formatMathNumber(x, true)})²`).join(' + ');
+  const sqSumB = formatMathNumber(dotVec(vb, vb), true);
+
   const steps: SolverStep[] = [
     {
-      title: 'Dot Product (a · b) & Magnitudes',
-      detail: `a = ${fmtVec(va)},  b = ${fmtVec(vb)}. Compute Σ aᵢbᵢ and Euclidean norms √(Σ aᵢ²).`,
-      math: `a · b = ${formatMathNumber(dotAB, true)}   |   ‖a‖ = ${formatMathNumber(magA, true)}   |   ‖b‖ = ${formatMathNumber(magB, true)}${Math.abs(dotAB) < 1e-9 ? '  (Orthogonal!)' : ''}`,
+      title: 'Dot Product (a · b) & Magnitudes ‖a‖, ‖b‖',
+      detail: `Multiply corresponding components of a = ${fmtVec(va)} and b = ${fmtVec(vb)}, then compute Euclidean norms.`,
+      math: `a · b = ${dotProducts} = ${dotTerms} = ${formatMathNumber(dotAB, true)}${Math.abs(dotAB) < 1e-9 ? '  (Orthogonal)' : ''}\n‖a‖ = √(${sqTermsA}) = √${sqSumA} = ${formatMathNumber(magA, true)}\n‖b‖ = √(${sqTermsB}) = √${sqSumB} = ${formatMathNumber(magB, true)}`,
     },
   ];
 
@@ -83,9 +90,9 @@ export function solveAdvancedVectors(params: {
     const deg = (rad * 180) / Math.PI;
     angleStr = `${formatMathNumber(deg, true)}° (${formatMathNumber(rad, true)} rad)`;
     steps.push({
-      title: 'Angle Between Vectors & Unit Vector â',
-      detail: `cos θ = (a·b) / (‖a‖·‖b‖) = ${formatMathNumber(cosT, true)};  â = a / ‖a‖.`,
-      math: `θ = ${angleStr}   |   â = ${fmtVec(va.map((x) => x / magA))}`,
+      title: 'Angle Between Vectors (θ) & Unit Vector â',
+      detail: 'Substitute a · b, ‖a‖, and ‖b‖ into cos θ = (a · b) / (‖a‖ · ‖b‖).',
+      math: `cos θ = (${formatMathNumber(dotAB, true)}) / (${formatMathNumber(magA, true)} × ${formatMathNumber(magB, true)}) = ${formatMathNumber(cosT, true)}\nθ = arccos(${formatMathNumber(cosT, true)}) = ${angleStr}\nâ = a / ‖a‖ = ${fmtVec(va)} / ${formatMathNumber(magA, true)} = ${fmtVec(va.map((x) => x / magA))}`,
     });
   }
 
@@ -97,8 +104,8 @@ export function solveAdvancedVectors(params: {
     projStr = fmtVec(projVec);
     steps.push({
       title: 'Scalar & Vector Projection of a onto b',
-      detail: `comp_b(a) = (a·b)/‖b‖ = ${formatMathNumber(scalarComp, true)};  proj_b(a) = ((a·b)/‖b‖²)·b.`,
-      math: `proj_b(a) = ${formatMathNumber(scale, true)} · ${fmtVec(vb)} = ${projStr}`,
+      detail: 'Substitute a · b and ‖b‖² into comp_b(a) and proj_b(a).',
+      math: `comp_b(a) = (a · b) / ‖b‖ = ${formatMathNumber(dotAB, true)} / ${formatMathNumber(magB, true)} = ${formatMathNumber(scalarComp, true)}\nproj_b(a) = ((a · b) / ‖b‖²)·b = (${formatMathNumber(dotAB, true)} / ${sqSumB})·${fmtVec(vb)} = ${projStr}`,
     });
   }
 
@@ -107,11 +114,14 @@ export function solveAdvancedVectors(params: {
   const axb = cross3(a3, b3);
   const paraArea = normVec(axb);
   const crossStr = dim === 3 ? `${fmtVec(axb)}  =  ${fmtIJK(axb)}` : `(${formatMathNumber(axb[2], true)})k̂`;
+  const minorI = `(${formatMathNumber(a3[1], true)})(${formatMathNumber(b3[2], true)}) − (${formatMathNumber(a3[2], true)})(${formatMathNumber(b3[1], true)})`;
+  const minorJ = `(${formatMathNumber(a3[0], true)})(${formatMathNumber(b3[2], true)}) − (${formatMathNumber(a3[2], true)})(${formatMathNumber(b3[0], true)})`;
+  const minorK = `(${formatMathNumber(a3[0], true)})(${formatMathNumber(b3[1], true)}) − (${formatMathNumber(a3[1], true)})(${formatMathNumber(b3[0], true)})`;
 
   steps.push({
     title: dim === 3 ? 'Cross Product (a × b) & Area of Parallelogram' : '2D Cross Product & Parallelogram Area',
-    detail: `Area of parallelogram = ‖a × b‖ = ${formatMathNumber(paraArea, true)};  Triangle area = ½‖a × b‖ = ${formatMathNumber(paraArea / 2, true)}.`,
-    math: `a × b = ${crossStr}   |   Area = ${formatMathNumber(paraArea, true)}`,
+    detail: 'Expand the 3×3 determinant along the first row [î, ĵ, k̂] explicitly.',
+    math: `a × b = î[${minorI}] − ĵ[${minorJ}] + k̂[${minorK}]\na × b = ${crossStr}\nArea(Parallelogram) = ‖a × b‖ = ${formatMathNumber(paraArea, true)}  |  Area(Triangle) = ${formatMathNumber(paraArea / 2, true)}`,
   });
 
   let scalarTripleStr: string | undefined;
@@ -124,11 +134,12 @@ export function solveAdvancedVectors(params: {
     const stp = dotVec(a3, bxc);
     coplanar = Math.abs(stp) < 1e-8;
     scalarTripleStr = `${formatMathNumber(stp, true)} (Volume = ${formatMathNumber(Math.abs(stp), true)}, ${coplanar ? 'Coplanar' : 'Non-coplanar'})`;
+    const stpDotTerms = a3.map((x, idx) => `(${formatMathNumber(x, true)})(${formatMathNumber(bxc[idx], true)})`).join(' + ');
 
     steps.push({
       title: 'Scalar Triple Product [a b c] = a · (b × c)',
-      detail: `First compute b × c = ${fmtVec(bxc)}, then take dot product with a = ${fmtVec(a3)}. Volume of parallelepiped = |[a b c]|.`,
-      math: `[a b c] = ${formatMathNumber(stp, true)}  ⇒  ${coplanar ? 'Vectors are Coplanar ([a b c] = 0)' : `Volume = ${formatMathNumber(Math.abs(stp), true)} cubic units`}`,
+      detail: `First compute b × c = ${fmtVec(bxc)}, then expand the dot product with a = ${fmtVec(a3)}.`,
+      math: `b × c = ${fmtVec(bxc)}\n[a b c] = a · (b × c) = ${stpDotTerms} = ${formatMathNumber(stp, true)}\n${coplanar ? '[a b c] = 0 ⇒ Vectors are Coplanar' : `Volume of parallelepiped = |${formatMathNumber(stp, true)}| = ${formatMathNumber(Math.abs(stp), true)} cubic units`}`,
     });
 
     const vtp = cross3(a3, bxc);
@@ -139,9 +150,17 @@ export function solveAdvancedVectors(params: {
 
     steps.push({
       title: 'Vector Triple Product a × (b × c) via BAC-CAB Rule',
-      detail: `a × (b × c) = (a·c)b − (a·b)c = (${formatMathNumber(ac, true)})·b − (${formatMathNumber(ab, true)})·c.`,
-      math: `a × (b × c) = ${fmtVec(vtp)}  (Matches BAC-CAB: ${fmtVec(bacCab)})`,
+      detail: 'Compute a · c and a · b explicitly, then substitute into (a · c)b − (a · b)c.',
+      math: `a · c = ${formatMathNumber(ac, true)}  |  a · b = ${formatMathNumber(ab, true)}\na × (b × c) = (${formatMathNumber(ac, true)})${fmtVec(b3)} − (${formatMathNumber(ab, true)})${fmtVec(c3)} = ${fmtVec(vtp)}\nMatches BAC-CAB result: ${fmtVec(bacCab)}`,
     });
+  }
+
+  const givenList = [
+    `Vector a = ${fmtVec(va)} ∈ ℝ^${dim}`,
+    `Vector b = ${fmtVec(vb)} ∈ ℝ^${dim}`,
+  ];
+  if (dim === 3 && includeThird) {
+    givenList.push(`Vector c = ${fmtVec(vc)} ∈ ℝ^3`);
   }
 
   return {
@@ -150,9 +169,14 @@ export function solveAdvancedVectors(params: {
     simplifiedForm: `a·b = ${formatMathNumber(dotAB, true)}`,
     formula:
       dim === 3 && includeThird
-        ? '[a b c] = a·(b×c),   a×(b×c) = (a·c)b − (a·b)c'
-        : 'proj_b(a) = ((a·b)/‖b‖²)b,   Area = ‖a × b‖',
+        ? 'a·b = Σ aᵢbᵢ,   [a b c] = a·(b×c),   a×(b×c) = (a·c)b − (a·b)c'
+        : 'a·b = Σ aᵢbᵢ,   cos θ = (a·b)/(‖a‖‖b‖),   proj_b(a) = ((a·b)/‖b‖²)b,   Area = ‖a × b‖',
+    given: givenList,
     steps,
+    conclusion:
+      dim === 3 && includeThird
+        ? `Therefore (∴), a · b = ${formatMathNumber(dotAB, true)}, a × b = ${crossStr}, [a b c] = ${scalarTripleStr}, and a × (b × c) = ${vectorTripleStr}.`
+        : `Therefore (∴), a · b = ${formatMathNumber(dotAB, true)}, θ = ${angleStr}, proj_b(a) = ${projStr}, and a × b = ${crossStr} with parallelogram area ${formatMathNumber(paraArea, true)}.`,
     finalAnswer:
       dim === 3 && includeThird
         ? `a·b = ${formatMathNumber(dotAB, true)} · [a b c] = ${scalarTripleStr} · a×(b×c) = ${vectorTripleStr}`
@@ -235,22 +259,27 @@ export function solveVectorSpaceProperties(params: {
   const rank = pivotCols.length;
   const isLI = rank === k;
   const basisVectors = pivotCols.map((idx) => `v${idx + 1} = ${fmtVec(vecs[idx])}`);
+  const linComboLHS = vecs.map((v, idx) => `c${idx + 1}${fmtVec(v)}`).join(' + ');
+  const scalarEqs = Array.from({ length: dim }, (_, r) => {
+    const terms = vecs.map((v, idx) => `(${formatMathNumber(v[r], true)})c${idx + 1}`).join(' + ');
+    return `${terms} = 0`;
+  }).join('\n');
 
   const steps: SolverStep[] = [
     {
-      title: 'Form Column Matrix & Reduce to Row Echelon Form (REF)',
+      title: 'Set Up Homogeneous System c₁v₁ + c₂v₂ + ... = 0 & Row Reduce',
       detail:
         rrefNotes.length > 0
-          ? `Operations: ${rrefNotes.join('  |  ')}`
-          : 'Matrix is already in Row Echelon Form.',
-      math: `Pivot columns: {${pivotCols.map((c) => `v${c + 1}`).join(', ') || 'None'}}  ⇒  rank(M) = ${rank}`,
+          ? `Write ${linComboLHS} = 0 as component equations and reduce column matrix M to Row Echelon Form (${rrefNotes.join('; ')}).`
+          : `Write ${linComboLHS} = 0 as component equations. The column matrix M is already in Row Echelon Form.`,
+      math: `${scalarEqs}\nPivot columns: {${pivotCols.map((c) => `v${c + 1}`).join(', ') || 'None'}}  ⇒  rank(M) = ${rank}`,
     },
     {
-      title: 'Test Linear Independence & Find Basis / Dimension',
+      title: 'Determine Linear Independence, Basis & Dimension',
       detail: isLI
-        ? `All ${k} vector(s) are pivot columns (rank = ${rank} = ${k}), so no nontrivial linear combination equals 0.`
-        : `rank = ${rank} < ${k} vectors, so at least one vector is a linear combination of earlier vectors.`,
-      math: `${isLI ? 'Linearly Independent' : 'Linearly Dependent'}  |  dim(Span) = ${rank}  |  Basis = {${basisVectors.join(', ') || '∅'}}`,
+        ? `Because rank(M) = ${rank} equals the number of vectors (${k}), the only solution is c₁ = ... = c${k} = 0.`
+        : `Because rank(M) = ${rank} < ${k}, there is at least one free variable giving a nontrivial solution c₁v₁ + ... + c${k}v${k} = 0.`,
+      math: `${isLI ? 'Linearly Independent' : 'Linearly Dependent'}  |  dim(Span) = ${rank}\nBasis = { ${basisVectors.join(', ') || '∅'} }`,
     },
   ];
 
@@ -261,16 +290,19 @@ export function solveVectorSpaceProperties(params: {
     for (let j = i + 1; j < k; j++) {
       const d = dotVec(vecs[i], vecs[j]);
       if (Math.abs(d) > 1e-7) pairwiseOrthogonal = false;
-      dotPairs.push(`v${i + 1}·v${j + 1} = ${formatMathNumber(d, true)}`);
+      const dotExp = vecs[i]
+        .map((x, idx) => `(${formatMathNumber(x, true)})(${formatMathNumber(vecs[j][idx], true)})`)
+        .join(' + ');
+      dotPairs.push(`v${i + 1}·v${j + 1} = ${dotExp} = ${formatMathNumber(d, true)}`);
     }
   }
 
   steps.push({
-    title: 'Check Pairwise Orthogonality',
+    title: 'Check Pairwise Orthogonality (vᵢ · vⱼ = 0)',
     detail: pairwiseOrthogonal
-      ? 'Every pair of vectors has dot product 0 — the input vectors are mutually orthogonal.'
-      : 'Non-zero dot product(s) found — vectors are not mutually orthogonal.',
-    math: dotPairs.join('   |   ') || 'Single vector',
+      ? 'Compute every dot product vᵢ · vⱼ explicitly; all equal 0, so vectors are mutually orthogonal.'
+      : 'Compute every dot product vᵢ · vⱼ explicitly; at least one non-zero dot product proves non-orthogonality.',
+    math: dotPairs.join('\n') || 'Single vector',
   });
 
   // Gram-Schmidt Orthogonalization
@@ -284,9 +316,10 @@ export function solveVectorSpaceProperties(params: {
       const uj = orthoList[j];
       const denom = dotVec(uj, uj);
       if (denom > 1e-10) {
-        const coeff = dotVec(vecs[i], uj) / denom;
+        const numer = dotVec(vecs[i], uj);
+        const coeff = numer / denom;
         if (Math.abs(coeff) > 1e-9) {
-          projTerms.push(`(${formatMathNumber(coeff, true)})u${j + 1}`);
+          projTerms.push(`(${formatMathNumber(numer, true)} / ${formatMathNumber(denom, true)})u${j + 1}`);
         }
         u = u.map((val, r) => val - coeff * uj[r]);
       }
@@ -298,32 +331,38 @@ export function solveVectorSpaceProperties(params: {
         `u${orthoList.length} = v${i + 1}${projTerms.length > 0 ? ` − ${projTerms.join(' − ')}` : ''} = ${fmtVec(u)}`
       );
     } else {
-      gsLogs.push(`v${i + 1} reduces to 0 (dependent — skipped)`);
+      gsLogs.push(`v${i + 1} reduces to 0 (linearly dependent — skipped)`);
     }
   }
 
   const orthogonalBasis = orthoList.map((u, idx) => `u${idx + 1} = ${fmtVec(u)}`);
   const orthonormalBasis = orthoList.map((u, idx) => {
     const m = normVec(u);
-    return `e${idx + 1} = ${fmtVec(u.map((x) => x / m))}`;
+    return `e${idx + 1} = ${fmtVec(u)} / ${formatMathNumber(m, true)} = ${fmtVec(u.map((x) => x / m))}`;
   });
 
   steps.push({
     title: 'Gram-Schmidt Orthogonalization & Normalization',
-    detail: gsLogs.join('  |  '),
-    math:
+    detail: 'Subtract orthogonal projections iteratively and divide each uₖ by ‖uₖ‖.',
+    math: [
+      ...gsLogs,
       orthonormalBasis.length > 0
-        ? `Orthonormal Basis: { ${orthonormalBasis.join(',  ')} }`
+        ? `Orthonormal Basis: ${orthonormalBasis.join('  |  ')}`
         : 'Zero subspace {0}',
+    ].join('\n'),
   });
 
   return {
     ok: true,
     classification: `${isLI ? 'Linearly Independent' : 'Linearly Dependent'} · dim = ${rank}`,
-    simplifiedForm: `Span dim = ${rank} in ℝ${dim === 2 ? '²' : '³'}`,
-    formula: 'uₖ = vₖ − Σ ((vₖ·uⱼ)/(uⱼ·uⱼ)) uⱼ,   eₖ = uₖ / ‖uₖ‖',
+    simplifiedForm: `Span dim = ${rank} in ℝ^${dim}`,
+    formula: 'c₁v₁ + ... + cₖvₖ = 0;   uₖ = vₖ − Σ ((vₖ·uⱼ)/(uⱼ·uⱼ))uⱼ,   eₖ = uₖ/‖uₖ‖',
+    given: vecs.map((v, idx) => `Vector v${idx + 1} = ${fmtVec(v)} ∈ ℝ^${dim}`),
     steps,
-    finalAnswer: `${isLI ? 'Linearly Independent' : 'Linearly Dependent'} · dim(Span) = ${rank} · Orthonormal Basis: {${orthonormalBasis.join(', ')}}`,
+    conclusion: `Therefore (∴), the vectors are ${
+      isLI ? 'Linearly Independent' : 'Linearly Dependent'
+    } with dim(Span) = ${rank}, basis {${basisVectors.join(', ') || '∅'}}, and Gram-Schmidt orthogonal basis {${orthogonalBasis.join(', ') || '∅'}}.`,
+    finalAnswer: `${isLI ? 'Linearly Independent' : 'Linearly Dependent'} · dim(Span) = ${rank} · Orthogonal Basis: {${orthogonalBasis.join(', ')}}`,
     dim,
     rank,
     isLinearlyIndependent: isLI,

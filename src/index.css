@@ -3,10 +3,10 @@
 
 @layer base {
   :root {
-    --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-display: "Plus Jakarta Sans", "Noto Sans Devanagari", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: "DM Sans", "Noto Sans Devanagari", -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-    --font-handwriting: "Patrick Hand", "Caveat", cursive, sans-serif;
+    --font-handwriting: "Patrick Hand", "Caveat", "Noto Sans Devanagari", cursive, sans-serif;
   }
 
   html,

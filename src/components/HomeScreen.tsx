@@ -1,5 +1,7 @@
 import {
   ArrowRight,
+  Bell,
+  BellRing,
   Bookmark,
   BookOpenCheck,
   Calculator,
@@ -23,11 +25,13 @@ import {
   sortSubjectsLogically,
 } from '../lib/subjectVisuals';
 import type {
+  AppNotification,
   ContinueLearningRecord,
   StudyTarget,
   Subject,
   SupabaseQueryError,
 } from '../types/academic';
+import { NotificationsBellDrawer } from './NotificationsBellDrawer';
 import { PWAInstallButton } from './PWAControls';
 import { SupabaseErrorCard } from './StatusViews';
 
@@ -52,6 +56,21 @@ interface HomeScreenProps {
   onAddTarget: (title: string, subjectCode?: string) => void;
   onToggleTarget: (id: string) => void;
   onRemoveTarget: (id: string) => void;
+  pushSupported: boolean;
+  pushSubscribed: boolean;
+  pushBusy: boolean;
+  pushFeedback: { type: 'success' | 'error'; message: string } | null;
+  onClearPushFeedback: () => void;
+  onTogglePhoneAlerts: () => void;
+  notifications: AppNotification[];
+  notificationsLoading: boolean;
+  notificationsError: string | null;
+  readNotificationIds: string[];
+  unreadNotificationsCount: number;
+  onRefreshNotifications: () => void;
+  onMarkNotificationRead: (id: string) => void;
+  onMarkAllNotificationsRead: () => void;
+  onNavigateFromNotification: (item: AppNotification) => void;
 }
 
 export function HomeScreen({
@@ -75,6 +94,21 @@ export function HomeScreen({
   onAddTarget,
   onToggleTarget,
   onRemoveTarget,
+  pushSupported,
+  pushSubscribed,
+  pushBusy,
+  pushFeedback,
+  onClearPushFeedback,
+  onTogglePhoneAlerts,
+  notifications,
+  notificationsLoading,
+  notificationsError,
+  readNotificationIds,
+  unreadNotificationsCount,
+  onRefreshNotifications,
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead,
+  onNavigateFromNotification,
 }: HomeScreenProps) {
   const orderedSubjects = sortSubjectsLogically(subjects).slice(0, 5);
   const resumeTag = continueLearning
@@ -86,6 +120,7 @@ export function HomeScreen({
   const [addingTarget, setAddingTarget] = useState(false);
   const [targetTitle, setTargetTitle] = useState('');
   const [targetSubjectCode, setTargetSubjectCode] = useState('');
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
 
   const goalSafe = Math.max(1, dailyGoal);
   const goalPercent = Math.min(
@@ -153,8 +188,59 @@ export function HomeScreen({
             </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {pushSupported && (
+              <button
+                type="button"
+                onClick={onTogglePhoneAlerts}
+                disabled={pushBusy}
+                aria-label={
+                  pushSubscribed ? 'Phone alerts enabled' : 'Enable phone alerts'
+                }
+                title={
+                  pushSubscribed
+                    ? 'Background phone alerts active'
+                    : 'Enable background phone alerts'
+                }
+                className={`h-9 px-2.5 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-95 transition-all disabled:opacity-60 ${
+                  pushSubscribed
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-[#0F2747] dark:bg-[#19365F] border-transparent dark:border-[#335688] text-white'
+                }`}
+              >
+                <BellRing size={14} strokeWidth={2.2} />
+                <span>
+                  {pushBusy
+                    ? 'Enabling...'
+                    : pushSubscribed
+                      ? 'Alerts On'
+                      : 'Enable Phone Alerts'}
+                </span>
+              </button>
+            )}
+
             <PWAInstallButton variant="header" />
+
+            <button
+              type="button"
+              onClick={() => {
+                setNotificationsOpen((prev) => !prev);
+                if (!notificationsOpen) {
+                  onRefreshNotifications();
+                }
+              }}
+              aria-label="Open notifications feed"
+              title="Notifications"
+              className="relative h-9 w-9 rounded-xl bg-white dark:bg-[#17243A] border border-slate-200/80 dark:border-[#293950] text-[#0F2747] dark:text-[#73A8FF] flex items-center justify-center shadow-xs hover:bg-slate-50 dark:hover:bg-[#19365F] active:scale-95 transition-all"
+            >
+              <Bell size={17} strokeWidth={2.2} />
+              {unreadNotificationsCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold font-mono-code flex items-center justify-center shadow-sm tabular-nums">
+                  {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
+                </span>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={onOpenSearch}
@@ -164,14 +250,31 @@ export function HomeScreen({
             >
               <Search size={17} strokeWidth={2.2} />
             </button>
-            <span className="rounded-full bg-[#EBF1F9] dark:bg-[#111C2E] dark:border dark:border-[#293950] text-[#0F2747] dark:text-[#73A8FF] px-3 py-1 text-xs font-semibold whitespace-nowrap shrink-0">
-              Sem 1
-            </span>
           </div>
         </div>
       </header>
 
       <div className="max-w-xl mx-auto px-4 pt-1 pb-7 space-y-4">
+        {pushFeedback && (
+          <div
+            role="status"
+            className={`rounded-2xl px-3.5 py-2.5 text-xs font-semibold flex items-center justify-between gap-2 border ${
+              pushFeedback.type === 'success'
+                ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+            }`}
+          >
+            <span className="leading-snug">{pushFeedback.message}</span>
+            <button
+              type="button"
+              onClick={onClearPushFeedback}
+              aria-label="Dismiss notification status"
+              className="h-7 w-7 rounded-lg flex items-center justify-center shrink-0 hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
         {/* 2. Smart Resume Card (Hero Button) */}
         <button
           type="button"
@@ -512,6 +615,23 @@ export function HomeScreen({
           )}
         </section>
       </div>
+
+      <NotificationsBellDrawer
+        open={notificationsOpen}
+        notifications={notifications}
+        loading={notificationsLoading}
+        error={notificationsError}
+        readIds={readNotificationIds}
+        unreadCount={unreadNotificationsCount}
+        onClose={() => setNotificationsOpen(false)}
+        onRefresh={onRefreshNotifications}
+        onMarkRead={onMarkNotificationRead}
+        onMarkAllRead={onMarkAllNotificationsRead}
+        onSelectNotification={(item) => {
+          setNotificationsOpen(false);
+          onNavigateFromNotification(item);
+        }}
+      />
     </div>
   );
 }

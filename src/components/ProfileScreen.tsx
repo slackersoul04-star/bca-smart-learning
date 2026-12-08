@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   Bell,
+  BellRing,
   Bookmark,
   BookOpen,
   CalendarDays,
@@ -39,6 +40,11 @@ import type {
   UserProfile,
 } from '../types/academic';
 import { PWAInstallButton } from './PWAControls';
+import {
+  PRACTICE_SYNC_EVENT,
+  readOfflinePracticeSummary,
+  type OfflinePracticeSummary,
+} from '../utils/offlinePracticeSync';
 
 interface BookmarkedItem {
   subject: Subject;
@@ -96,6 +102,12 @@ interface ProfileScreenProps {
   onResetProgress: () => Promise<void> | void;
   onSignOut: () => void;
   onRequestSignIn: () => void;
+  pushSupported: boolean;
+  pushPermission: NotificationPermission | 'unsupported';
+  pushSubscribed: boolean;
+  pushBusy: boolean;
+  pushFeedback: { type: 'success' | 'error'; message: string } | null;
+  onTogglePhoneAlerts: () => void;
 }
 
 const DAILY_GOALS = [1, 2, 3, 5];
@@ -175,6 +187,12 @@ export function ProfileScreen({
   onResetProgress,
   onSignOut,
   onRequestSignIn,
+  pushSupported,
+  pushPermission,
+  pushSubscribed,
+  pushBusy,
+  pushFeedback,
+  onTogglePhoneAlerts,
 }: ProfileScreenProps) {
   const activeFullName = isGuest
     ? settings.displayName?.trim() || 'Guest User'
@@ -215,6 +233,19 @@ export function ProfileScreen({
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [resetConfirmText, setResetConfirmText] = useState('');
   const [resetting, setResetting] = useState(false);
+  const [offlinePractice, setOfflinePractice] =
+    useState<OfflinePracticeSummary>(() => readOfflinePracticeSummary());
+
+  useEffect(() => {
+    const sync = () => setOfflinePractice(readOfflinePracticeSummary());
+    sync();
+    window.addEventListener(PRACTICE_SYNC_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(PRACTICE_SYNC_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
 
   const daysUntilExam = useMemo(
     () => getDaysUntilExam(settings.examDate),
@@ -521,6 +552,24 @@ export function ProfileScreen({
               </p>
             </div>
           </div>
+
+          <div className="rounded-2xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-transparent dark:border-[#293950] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-slate-600 dark:text-[#A7B4C7] tabular-nums">
+              Offline Practice:{' '}
+              <strong className="text-[#0F2747] dark:text-[#F1F5F9]">
+                {offlinePractice.qbSolvedCount}/{offlinePractice.qbTotalCount}
+              </strong>{' '}
+              QB Solved ·{' '}
+              <strong className="text-emerald-700 dark:text-emerald-300">
+                {offlinePractice.quizMasteredCount}/
+                {offlinePractice.quizTotalCount}
+              </strong>{' '}
+              MCQs Solved
+            </span>
+            <span className="font-mono-code font-bold text-amber-700 dark:text-amber-300 tabular-nums">
+              Sprint Streak: {offlinePractice.sprintStreak}d
+            </span>
+          </div>
         </section>
 
         {/* 2. Study Preferences */}
@@ -706,6 +755,69 @@ export function ProfileScreen({
           </h3>
 
           <section className="bg-white dark:bg-[#17243A] rounded-2xl shadow-sm border border-slate-100 dark:border-[#293950] divide-y divide-slate-100 dark:divide-[#293950] overflow-hidden">
+            {/* Background Push Phone Alerts */}
+            <div className="p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      pushSubscribed
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-300'
+                        : 'bg-[#EBF1F9] dark:bg-[#111C2E] text-[#0F2747] dark:text-[#73A8FF]'
+                    }`}
+                  >
+                    <BellRing size={18} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900 dark:text-[#F1F5F9]">
+                      Enable Phone Alerts
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-[#A7B4C7] leading-snug">
+                      {!pushSupported
+                        ? 'Install app to Home Screen in Chrome to enable background push'
+                        : pushSubscribed
+                          ? 'Active · Receives study updates even when Chrome is closed'
+                          : pushPermission === 'denied'
+                            ? 'Blocked in browser site settings'
+                            : 'Get instant alerts for new notes, PDFs, & quizzes'}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={pushSubscribed}
+                  aria-label="Enable Phone Alerts"
+                  disabled={!pushSupported || pushBusy}
+                  onClick={onTogglePhoneAlerts}
+                  className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full transition-colors duration-200 p-1 disabled:opacity-50 ${
+                    pushSubscribed
+                      ? 'bg-emerald-600 dark:bg-emerald-500'
+                      : 'bg-slate-200 dark:bg-[#111C2E] dark:border dark:border-[#293950]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-6 w-6 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                      pushSubscribed ? 'translate-x-6' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {pushFeedback && (
+                <p
+                  className={`text-[11px] font-semibold px-2.5 py-2 rounded-xl ${
+                    pushFeedback.type === 'success'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
+                  }`}
+                >
+                  {pushFeedback.message}
+                </p>
+              )}
+            </div>
+
             {/* Study Reminders */}
             <div className="p-4 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">

@@ -11,8 +11,19 @@ export type HomeOverlayView =
       initialMode?: QuizCategoryType;
     }
   | { type: 'practice' }
-  | { type: 'math-solver'; subjectId?: string }
-  | { type: 'python-lab' }
+  | { type: 'quick-quiz'; initialSubjectCode?: string }
+  | {
+      type: 'math-solver';
+      subjectId?: string;
+      initialQuery?: string;
+      initialTab?: string;
+    }
+  | {
+      type: 'python-lab';
+      initialCode?: string;
+      initialStdin?: string;
+      initialTitle?: string;
+    }
   | { type: 'saved' };
 
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -288,6 +299,17 @@ export interface QuizItem {
   marks: number;
   created_at?: string | null;
 }
+
+export interface AppNotification {
+  id: string;
+  title: string;
+  body: string;
+  subject_code: string | null;
+  material_type: string | null;
+  target_route: string | null;
+  created_at: string;
+}
+
 
 
 

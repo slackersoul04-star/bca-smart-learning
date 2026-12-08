@@ -15,6 +15,7 @@ import {
 import { getSubjectVisual } from '../lib/subjectVisuals';
 import { supabase } from '../lib/supabase';
 import type { StudyFile, Subject, Unit } from '../types/academic';
+import { publishAppNotification } from '../utils/pushNotifications';
 
 interface AdminFileManagerProps {
   orderedSubjects: Subject[];
@@ -187,12 +188,33 @@ export function AdminFileManager({
         message: normalizeSupabaseError(insertError).message,
       });
     } else {
+      const subject = orderedSubjects.find((s) => s.id === subjectId);
+      const unitNum = unitId ? unitNumberMap.get(unitId) : undefined;
+      const typeLabel =
+        finalType === 'pdf'
+          ? 'PDF'
+          : finalType === 'image'
+            ? 'Solution Image'
+            : 'Study Link';
+
+      await publishAppNotification({
+        title: `New ${typeLabel} · ${subject?.code ?? 'BCA'}`,
+        body: unitNum
+          ? `Unit ${unitNum}: ${title.trim()}`
+          : title.trim(),
+        subject_code: subject?.code ?? null,
+        material_type: finalType === 'image' ? 'solution_image' : finalType,
+        target_route: subject?.code
+          ? `/?subject=${encodeURIComponent(subject.code)}`
+          : '/',
+      });
+
       onFeedback({
         type: 'success',
         message:
           sourceMode === 'upload'
-            ? 'File uploaded to syllabus-files and attached to study_files.'
-            : 'Resource link saved to study_files.',
+            ? 'File uploaded and students notified.'
+            : 'Resource link saved and students notified.',
       });
       setTitle('');
       setExternalUrl('');

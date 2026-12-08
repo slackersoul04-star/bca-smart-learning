@@ -11,6 +11,7 @@ import type {
   TopicQuestion,
   Unit,
 } from '../types/academic';
+import { publishAppNotification } from '../utils/pushNotifications';
 
 interface AdminQuestionManagerProps {
   orderedSubjects: Subject[];
@@ -198,11 +199,23 @@ export function AdminQuestionManager({
         message: normalizeSupabaseError(result.error).message,
       });
     } else {
+      if (!editingId) {
+        const subject = orderedSubjects.find((s) => s.id === subjectId);
+        const unit = units.find((u) => u.id === unitId);
+        const snippet = questionText.trim().slice(0, 110);
+        await publishAppNotification({
+          title: `New ${questionType} Question · ${subject?.code ?? 'BCA'}`,
+          body: unit ? `Unit ${unit.unit_number}: ${snippet}` : snippet,
+          subject_code: subject?.code ?? null,
+          material_type: 'question_bank',
+          target_route: '/?overlay=practice',
+        });
+      }
       onFeedback({
         type: 'success',
         message: editingId
           ? 'Question updated in Supabase.'
-          : 'Question added to Supabase.',
+          : 'Question added and students notified.',
       });
       resetForm();
       await fetchSubjectQuestions();

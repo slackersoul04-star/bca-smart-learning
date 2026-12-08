@@ -160,7 +160,13 @@ export function solveSetOperations(
   return {
     ok: true,
     formula: 'Set Algebra: A ∪ B, A ∩ B, A − B, A Δ B, |P(A)| = 2ⁿ',
+    given: [
+      `Set A = ${formatSet(setA)}`,
+      `Set B = ${formatSet(setB)}`,
+      ...(universal.length > 0 ? [`Universal Set U = ${formatSet(universal)}`] : []),
+    ],
     steps,
+    conclusion: `Therefore (∴), A ∪ B = ${formatSet(union)}, A ∩ B = ${formatSet(intersection)}, A − B = ${formatSet(diffAB)}, A Δ B = ${formatSet(symDiff)}, and |P(A)| = ${powerSetSizeA}.`,
     finalAnswer: `A ∪ B = ${formatSet(union)} · A ∩ B = ${formatSet(intersection)} · |P(A)| = ${powerSetSizeA}`,
     setA,
     setB,
@@ -303,6 +309,11 @@ export function solveRelationProperties(
     }
   }
 
+  const symPairsChecked = uniquePairs
+    .filter(([a, b]) => hasPair(b, a))
+    .slice(0, 6)
+    .map(([a, b]) => `(${a},${b}) ∈ R ⇒ (${b},${a}) ∈ R`);
+
   const steps: SolverStep[] = [
     {
       title: 'Base Set S and Relation R',
@@ -312,26 +323,38 @@ export function solveRelationProperties(
     {
       title: `Reflexive: ${reflexive ? 'Yes' : 'No'} | Irreflexive: ${irreflexive ? 'Yes' : 'No'}`,
       detail: reflexive
-        ? `Every element x ∈ S has (x, x) ∈ R.`
-        : `Missing self-pairs: ${missingReflexive.map((x) => `(${x},${x})`).join(', ')}. ${irreflexive ? 'No (x,x) pairs exist, so R is Irreflexive.' : `Contains self-pair(s) ${presentSelfPairs.map((x) => `(${x},${x})`).join(', ')}, so R is neither reflexive nor irreflexive.`}`,
+        ? `Every element x ∈ S satisfies (x, x) ∈ R.`
+        : `Counterexample: ${missingReflexive[0]} ∈ S, yet (${missingReflexive[0]}, ${missingReflexive[0]}) ∉ R. ${irreflexive ? 'No self-pairs (x,x) exist in R, so R is Irreflexive.' : `Contains self-pair(s) ${presentSelfPairs.map((x) => `(${x},${x})`).join(', ')}, so R is neither reflexive nor irreflexive.`}`,
+      math: reflexive
+        ? `Checked ∀ x ∈ S: ${domain.map((x) => `(${x},${x}) ∈ R`).join(', ')}  ⇒  Reflexive Holds`
+        : `Missing self-pair(s): ${missingReflexive.map((x) => `(${x},${x}) ∉ R`).join(', ')}`,
     },
     {
       title: `Symmetric: ${symmetric ? 'Yes' : 'No'}`,
       detail: symmetric
         ? 'For every (a, b) ∈ R, the reverse pair (b, a) is also in R.'
         : `Counterexample: ${missingSymmetric[0]}.`,
+      math: symmetric
+        ? `${symPairsChecked.join(', ') || 'Vacuously true'}  ⇒  Symmetric Holds`
+        : `${missingSymmetric[0]}  ⇒  Symmetric Fails`,
     },
     {
       title: `Antisymmetric: ${antisymmetric ? 'Yes' : 'No'}`,
       detail: antisymmetric
         ? 'No distinct elements a ≠ b have both (a, b) ∈ R and (b, a) ∈ R.'
         : `Counterexample: ${antisymViolations[0]}.`,
+      math: antisymmetric
+        ? '∀ a ≠ b in S, not both (a,b) ∈ R and (b,a) ∈ R  ⇒  Antisymmetric Holds'
+        : `${antisymViolations[0]}  ⇒  Antisymmetric Fails`,
     },
     {
       title: `Transitive: ${transitive ? 'Yes' : 'No'}`,
       detail: transitive
-        ? 'Whenever (a, b) ∈ R and (b, c) ∈ R, the shortcut pair (a, c) ∈ R.'
+        ? 'Whenever (a, b) ∈ R and (b, c) ∈ R, the shortcut pair (a, c) is also in R.'
         : `Counterexample: ${missingTransitive[0]}.`,
+      math: transitive
+        ? 'All chains (a,b), (b,c) ∈ R satisfy (a,c) ∈ R  ⇒  Transitive Holds'
+        : `${missingTransitive[0]}  ⇒  Transitive Fails`,
     },
   ];
 
@@ -339,7 +362,7 @@ export function solveRelationProperties(
     steps.push({
       title: 'Equivalence Relation & Partition Classes',
       detail: 'R is Reflexive, Symmetric, and Transitive — therefore an Equivalence Relation.',
-      math: equivalenceClasses.join('   |   '),
+      math: equivalenceClasses.join('\n'),
     });
   } else if (isPartialOrder) {
     steps.push({
@@ -365,8 +388,18 @@ export function solveRelationProperties(
 
   return {
     ok: true,
-    formula: 'Reflexive (xRx), Symmetric (xRy ⇒ yRx), Antisymmetric, Transitive',
+    formula: 'Reflexive: ∀x∈S, (x,x)∈R;  Symmetric: (a,b)∈R ⇒ (b,a)∈R;  Antisymmetric: (a,b),(b,a)∈R ⇒ a=b;  Transitive: (a,b),(b,c)∈R ⇒ (a,c)∈R',
+    given: [
+      `Base Set S = ${formatSet(domain)}`,
+      `Relation R = { ${uniquePairs.map(([a, b]) => `(${a},${b})`).join(', ')} }`,
+    ],
     steps,
+    conclusion: `Therefore (∴), R is ${summaryClass} (${[
+      `Reflexive: ${reflexive ? 'Yes' : 'No'}`,
+      `Symmetric: ${symmetric ? 'Yes' : 'No'}`,
+      `Antisymmetric: ${antisymmetric ? 'Yes' : 'No'}`,
+      `Transitive: ${transitive ? 'Yes' : 'No'}`,
+    ].join(', ')}).`,
     finalAnswer: summaryClass,
     domain,
     pairs: uniquePairs,
@@ -518,22 +551,25 @@ export function solveFunctionProperties(
   steps.push({
     title: `Injective (One-to-One): ${injective ? 'Yes' : 'No'}`,
     detail: injective
-      ? 'Distinct inputs in A map to distinct outputs in B (no collisions).'
-      : `Collision: ${collisions.map(([y, ins]) => `f(${ins.join(') = f(')}) = ${y}`).join('; ')}.`,
+      ? 'Distinct inputs in A map to distinct outputs in B (no output repeats).'
+      : `Counterexample: ${collisions.map(([y, ins]) => `f(${ins.join(') = f(')}) = ${y} while ${ins[0]} ≠ ${ins[1]}`).join('; ')}.`,
+    math: injective
+      ? `${domain.map((x) => `f(${x})=${(outputsByInput.get(x) ?? [])[0]}`).join(', ')} (all distinct outputs)  ⇒  Injective Holds`
+      : `${collisions.map(([y, ins]) => `f(${ins[0]}) = f(${ins[1]}) = ${y}`).join('; ')}  ⇒  Not Injective`,
   });
 
   steps.push({
     title: `Surjective (Onto): ${surjective ? 'Yes' : 'No'}`,
     detail: surjective
-      ? `Range(f) = ${formatSet(range)} equals Codomain B = ${formatSet(codomain)}.`
-      : `Codomain element(s) ${formatSet(unreachedCodomain)} have no pre-image in A.`,
-    math: `Range(f) = ${formatSet(range)}`,
+      ? `Every element y ∈ B has a pre-image x ∈ A, so Range(f) = Codomain B.`
+      : `Counterexample: Element(s) ${unreachedCodomain.join(', ')} ∈ B have no pre-image in A.`,
+    math: `Range(f) = ${formatSet(range)} ${surjective ? '=' : '≠'} B = ${formatSet(codomain)}  ⇒  ${surjective ? 'Surjective Holds' : 'Not Surjective'}`,
   });
 
   steps.push({
     title: `Bijective (One-to-One & Onto): ${bijective ? 'Yes' : 'No'}`,
     detail: bijective
-      ? 'Both Injective and Surjective hold ⇒ Bijection (invertible f⁻¹ exists).'
+      ? 'Both Injective and Surjective hold, so f is a Bijection (invertible f⁻¹ exists).'
       : 'A bijection requires both Injective and Surjective properties to hold.',
   });
 
@@ -550,7 +586,13 @@ export function solveFunctionProperties(
     classification: label,
     simplifiedForm: `|A|=${domain.length}, |B|=${codomain.length}, |Range|=${range.length}`,
     formula: 'Injective (1-1) + Surjective (Onto) ⇔ Bijective',
+    given: [
+      `Domain A = ${formatSet(domain)}`,
+      `Codomain B = ${formatSet(codomain)}`,
+      `Mapping f = { ${pairs.map(([a, b]) => `(${a}, ${b})`).join(', ')} }`,
+    ],
     steps,
+    conclusion: `Therefore (∴), f is ${label}.`,
     finalAnswer: label,
     domain,
     codomain,

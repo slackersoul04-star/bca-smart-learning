@@ -55,11 +55,29 @@ const MATH_TABS: Array<{
 
 interface MathSolverScreenProps {
   onBack: () => void;
+  initialQuery?: string;
+  initialTab?: string;
 }
 
-export function MathSolverScreen({ onBack }: MathSolverScreenProps) {
-  const [activeTab, setActiveTab] = useState<MathTabId>('universal');
-  const [universalExpr, setUniversalExpr] = useState('x^2 - 5x + 6 = 0');
+const VALID_MATH_TABS = new Set<MathTabId>(MATH_TABS.map((t) => t.id));
+
+export function MathSolverScreen({
+  onBack,
+  initialQuery,
+  initialTab,
+}: MathSolverScreenProps) {
+  const resolvedInitialTab: MathTabId =
+    initialTab && VALID_MATH_TABS.has(initialTab as MathTabId)
+      ? (initialTab as MathTabId)
+      : 'universal';
+
+  const [activeTab, setActiveTab] = useState<MathTabId>(
+    initialQuery ? 'universal' : resolvedInitialTab
+  );
+  const [universalExpr, setUniversalExpr] = useState(
+    initialQuery ?? 'x^2 - 5x + 6 = 0'
+  );
+  const [autoSolveSignal, setAutoSolveSignal] = useState(initialQuery ? 1 : 0);
   const [formulasOpen, setFormulasOpen] = useState(false);
 
   const handleSelectFormula = ({
@@ -71,6 +89,7 @@ export function MathSolverScreen({ onBack }: MathSolverScreenProps) {
   }) => {
     if (targetTab === 'universal') {
       setUniversalExpr(exampleQuery);
+      setAutoSolveSignal((n) => n + 1);
     }
     setActiveTab(targetTab);
   };
@@ -78,6 +97,7 @@ export function MathSolverScreen({ onBack }: MathSolverScreenProps) {
   const handleTryTextbookExample = (example: BcaWorkedExample) => {
     if (example.solverQuery) {
       setUniversalExpr(example.solverQuery);
+      setAutoSolveSignal((n) => n + 1);
       setActiveTab('universal');
     } else {
       setActiveTab(example.targetTab);
@@ -165,6 +185,8 @@ export function MathSolverScreen({ onBack }: MathSolverScreenProps) {
                 expression={universalExpr}
                 onChangeExpression={setUniversalExpr}
                 onOpenFormulas={() => setFormulasOpen(true)}
+                onOpenUnitTab={(unitTab) => setActiveTab(unitTab)}
+                autoSolveSignal={autoSolveSignal}
               />
             )}
             {activeTab === 'unit1' && <Unit1DiscreteTab />}

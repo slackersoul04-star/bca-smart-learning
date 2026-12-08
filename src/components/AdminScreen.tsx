@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   ArrowLeft,
+  BellRing,
   BookOpen,
   BookOpenCheck,
   Calendar,
@@ -51,6 +52,10 @@ import { AdminReviewQueue } from './AdminReviewQueue';
 import { ContentVersionStatusBadge } from './ContentVersionStatusBadge';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { EmptyStateCard, LoadingListSkeleton } from './StatusViews';
+import {
+  publishAppNotification,
+  type PublishAppNotificationInput,
+} from '../utils/pushNotifications';
 
 interface AdminScreenProps {
   subjects: Subject[];
@@ -71,6 +76,7 @@ type AdminView =
   | 'quizzes'
   | 'question_book'
   | 'files'
+  | 'alerts'
   | 'overview';
 
 function formatJoinedDate(isoDate: string): string {
@@ -158,6 +164,15 @@ export function AdminScreen({
   >(null);
   const [addingInlineTopic, setAddingInlineTopic] = useState(false);
   const [inlineTopicTitle, setInlineTopicTitle] = useState('');
+
+  // Custom Alert Composer state
+  const [alertTitle, setAlertTitle] = useState('');
+  const [alertBody, setAlertBody] = useState('');
+  const [alertSubjectCode, setAlertSubjectCode] = useState('');
+  const [alertMaterialType, setAlertMaterialType] =
+    useState<PublishAppNotificationInput['material_type']>('custom');
+  const [alertTargetRoute, setAlertTargetRoute] = useState('/');
+  const [sendingAlert, setSendingAlert] = useState(false);
   const [creatingInlineTopic, setCreatingInlineTopic] = useState(false);
   const [updatingRoleId, setUpdatingRoleId] = useState<string | null>(null);
   const [confirmDeleteTopic, setConfirmDeleteTopic] = useState<Topic | null>(
@@ -518,7 +533,7 @@ export function AdminScreen({
   };
 
   const handleSaveNoteVersion = async (
-    targetStatus: 'draft' | 'under_review'
+    targetStatus: 'draft' | 'under_review' | 'published'
   ) => {
     const topicBelongsToUnit = unitTopics.some((t) => t.id === notesTopicId);
     if (
@@ -528,6 +543,9 @@ export function AdminScreen({
       !notesMarkdown.trim() ||
       saving
     ) {
+      return;
+    }
+    if (targetStatus === 'published' && !isFullAdmin) {
       return;
     }
     setSaving(true);
@@ -553,19 +571,50 @@ export function AdminScreen({
       | { id: string; version_number: number; status: string }
       | undefined;
     const nowIso = new Date().toISOString();
+    const currentSubject = orderedSubjects.find((s) => s.id === selectedSubjectId);
+    const currentTopic = unitTopics.find((t) => t.id === notesTopicId);
+
+    const notifyPublished = async (versionNum: number) => {
+      await logAuditAction({
+        actorId: userId,
+        action: 'publish_note',
+        targetId: notesTopicId,
+        details: {
+          topic_id: notesTopicId,
+          topic_title: currentTopic?.title ?? 'Topic',
+          subject_code: currentSubject?.code ?? '',
+          version_number: versionNum,
+        },
+      });
+      await publishAppNotification({
+        title: `New Notes Published · ${currentSubject?.code ?? 'BCA'}`,
+        body: `${currentTopic?.title ?? 'Topic'} (v${versionNum}) is now live.`,
+        subject_code: currentSubject?.code ?? null,
+        material_type: 'notes',
+        target_route: currentSubject?.code
+          ? `/?subject=${encodeURIComponent(currentSubject.code)}`
+          : '/',
+      });
+    };
 
     // If the latest version is an active draft, update it in place; otherwise
     // (published, approved, under_review, revision_required, or none), create a
     // new incremented version_number so the live published note remains untouched.
     if (latest && latest.status.toLowerCase() === 'draft') {
+      const updatePayload: Record<string, unknown> = {
+        body_markdown: notesMarkdown,
+        status: targetStatus,
+        author_id: userId,
+        updated_at: nowIso,
+      };
+      if (targetStatus === 'published') {
+        updatePayload.published_at = nowIso;
+        updatePayload.reviewer_id = userId;
+      }
+
       const { error: updateErr } = await supabase
         .from('content_versions')
-        .update({
-          body_markdown: notesMarkdown,
-          status: targetStatus,
-          author_id: userId,
-          updated_at: nowIso,
-        })
+        .update(updatePayload)
         .eq('id', latest.id);
 
       if (updateErr) {
@@ -574,12 +623,17 @@ export function AdminScreen({
           message: normalizeSupabaseError(updateErr).message,
         });
       } else {
+        if (targetStatus === 'published') {
+          await notifyPublished(latest.version_number);
+        }
         setFeedback({
           type: 'success',
           message:
-            targetStatus === 'under_review'
-              ? `Version v${latest.version_number} submitted for review.`
-              : `Draft v${latest.version_number} saved.`,
+            targetStatus === 'published'
+              ? `Version v${latest.version_number} published live and students notified.`
+              : targetStatus === 'under_review'
+                ? `Version v${latest.version_number} submitted for review.`
+                : `Draft v${latest.version_number} saved.`,
         });
         await Promise.all([refetchTopicHistory(), refetchQueue(), refetch()]);
       }
@@ -588,16 +642,22 @@ export function AdminScreen({
     }
 
     const nextVersion = latest ? Number(latest.version_number) + 1 : 1;
+    const insertPayload: Record<string, unknown> = {
+      topic_id: notesTopicId,
+      version_number: nextVersion,
+      body_markdown: notesMarkdown,
+      status: targetStatus,
+      author_id: userId,
+      updated_at: nowIso,
+    };
+    if (targetStatus === 'published') {
+      insertPayload.published_at = nowIso;
+      insertPayload.reviewer_id = userId;
+    }
+
     const { error: insertErr } = await supabase
       .from('content_versions')
-      .insert({
-        topic_id: notesTopicId,
-        version_number: nextVersion,
-        body_markdown: notesMarkdown,
-        status: targetStatus,
-        author_id: userId,
-        updated_at: nowIso,
-      });
+      .insert(insertPayload);
 
     if (insertErr) {
       setFeedback({
@@ -605,16 +665,59 @@ export function AdminScreen({
         message: normalizeSupabaseError(insertErr).message,
       });
     } else {
+      if (targetStatus === 'published') {
+        await notifyPublished(nextVersion);
+      }
       setFeedback({
         type: 'success',
         message:
-          targetStatus === 'under_review'
-            ? `New version v${nextVersion} submitted for review. Live notes remain active until approved.`
-            : `Saved as new draft v${nextVersion}. Live notes remain active until approved.`,
+          targetStatus === 'published'
+            ? `Version v${nextVersion} published live and students notified.`
+            : targetStatus === 'under_review'
+              ? `New version v${nextVersion} submitted for review. Live notes remain active until approved.`
+              : `Saved as new draft v${nextVersion}. Live notes remain active until approved.`,
       });
       await Promise.all([refetchTopicHistory(), refetchQueue(), refetch()]);
     }
     setSaving(false);
+  };
+
+  const handleSendCustomAlert = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!alertTitle.trim() || !alertBody.trim() || sendingAlert) return;
+
+    setSendingAlert(true);
+    setFeedback(null);
+
+    const resolvedRoute =
+      alertTargetRoute === 'subject' && alertSubjectCode
+        ? `/?subject=${encodeURIComponent(alertSubjectCode)}`
+        : alertTargetRoute === 'subject'
+          ? '/'
+          : alertTargetRoute;
+
+    const res = await publishAppNotification({
+      title: alertTitle.trim(),
+      body: alertBody.trim(),
+      subject_code: alertSubjectCode || null,
+      material_type: alertMaterialType,
+      target_route: resolvedRoute,
+    });
+
+    if (!res.ok) {
+      setFeedback({
+        type: 'error',
+        message: res.error ?? 'Failed to publish alert to app_notifications.',
+      });
+    } else {
+      setFeedback({
+        type: 'success',
+        message: 'Custom alert broadcast to students and saved in notifications feed.',
+      });
+      setAlertTitle('');
+      setAlertBody('');
+    }
+    setSendingAlert(false);
   };
 
   const handleChangeUserRole = async (
@@ -721,7 +824,9 @@ export function AdminScreen({
                                   ? 'Manage Question Book'
                                   : view === 'files'
                                     ? 'File & Resource Manager'
-                                    : 'Syllabus Overview'}
+                                    : view === 'alerts'
+                                      ? 'Send Custom Alert'
+                                      : 'Syllabus Overview'}
             </h1>
           </div>
 
@@ -989,6 +1094,24 @@ export function AdminScreen({
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-[#A7B4C7]">
                     Upload PDFs/images or attach study resource links
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setView('alerts')}
+                className="w-full text-left bg-white dark:bg-[#17243A] rounded-2xl p-4 shadow-sm border border-slate-100 dark:border-[#293950] hover:dark:border-[#73A8FF]/40 active:scale-[0.98] transition-all flex items-center gap-3.5"
+              >
+                <div className="h-12 w-12 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0">
+                  <BellRing size={22} />
+                </div>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <h3 className="text-[15px] font-bold text-slate-900 dark:text-[#F1F5F9]">
+                    Send Custom Alert
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-[#A7B4C7]">
+                    Broadcast push &amp; in-app announcements to all phones
                   </p>
                 </div>
               </button>
@@ -1782,6 +1905,18 @@ export function AdminScreen({
                   </button>
                 </div>
 
+                {isFullAdmin && (
+                  <button
+                    type="button"
+                    disabled={!canSaveNotes}
+                    onClick={() => void handleSaveNoteVersion('published')}
+                    className="w-full min-h-[44px] rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 active:scale-[0.98] transition-all"
+                  >
+                    <CheckCircle2 size={16} />
+                    <span>{saving ? 'Publishing...' : 'Publish Live & Notify Students'}</span>
+                  </button>
+                )}
+
                 {topicVersions.some((v) =>
                   ['draft', 'under_review', 'revision_required', 'approved'].includes(
                     v.status.toLowerCase()
@@ -2112,6 +2247,147 @@ export function AdminScreen({
             userId={userId}
             onFeedback={setFeedback}
           />
+        )}
+
+        {/* Action 6: Send Custom Alert */}
+        {view === 'alerts' && (
+          <form
+            onSubmit={handleSendCustomAlert}
+            className="bg-white dark:bg-[#17243A] rounded-2xl p-4 shadow-sm border border-slate-100 dark:border-[#293950] space-y-3.5"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="h-9 w-9 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0">
+                <BellRing size={18} />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-[#F1F5F9]">
+                  Broadcast Phone &amp; In-App Alert
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-[#A7B4C7]">
+                  Inserts into app_notifications to push subscribed Android devices immediately.
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label
+                htmlFor="custom-alert-title"
+                className="text-[11px] font-semibold text-slate-500 dark:text-[#A7B4C7]"
+              >
+                Alert Title
+              </label>
+              <input
+                id="custom-alert-title"
+                type="text"
+                required
+                value={alertTitle}
+                onChange={(e) => setAlertTitle(e.target.value)}
+                placeholder="e.g. FWU Exam Routine or New Solution Uploaded"
+                className="w-full h-11 px-3 rounded-xl bg-slate-50 dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] text-sm text-slate-900 dark:text-[#F1F5F9]"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label
+                htmlFor="custom-alert-body"
+                className="text-[11px] font-semibold text-slate-500 dark:text-[#A7B4C7]"
+              >
+                Message Body
+              </label>
+              <textarea
+                id="custom-alert-body"
+                rows={3}
+                required
+                value={alertBody}
+                onChange={(e) => setAlertBody(e.target.value)}
+                placeholder="Write a concise update students will read on their lock screen..."
+                className="w-full p-3 rounded-xl bg-slate-50 dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] text-sm text-slate-900 dark:text-[#F1F5F9]"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label
+                  htmlFor="custom-alert-subject"
+                  className="text-[11px] font-semibold text-slate-500 dark:text-[#A7B4C7]"
+                >
+                  Subject (Optional)
+                </label>
+                <select
+                  id="custom-alert-subject"
+                  value={alertSubjectCode}
+                  onChange={(e) => setAlertSubjectCode(e.target.value)}
+                  className="w-full h-11 px-3 rounded-xl bg-slate-50 dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] text-sm text-slate-900 dark:text-[#F1F5F9]"
+                >
+                  <option value="">All Subjects / General</option>
+                  {orderedSubjects.map((s) => (
+                    <option key={s.id} value={s.code}>
+                      {s.code} · {getSubjectVisual(s).shortName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="custom-alert-type"
+                  className="text-[11px] font-semibold text-slate-500 dark:text-[#A7B4C7]"
+                >
+                  Alert Category
+                </label>
+                <select
+                  id="custom-alert-type"
+                  value={alertMaterialType}
+                  onChange={(e) =>
+                    setAlertMaterialType(
+                      e.target.value as PublishAppNotificationInput['material_type']
+                    )
+                  }
+                  className="w-full h-11 px-3 rounded-xl bg-slate-50 dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] text-sm text-slate-900 dark:text-[#F1F5F9]"
+                >
+                  <option value="custom">Custom Alert</option>
+                  <option value="exam_alert">Exam Notice</option>
+                  <option value="notes">New Notes</option>
+                  <option value="pdf">New PDF</option>
+                  <option value="solution_image">Solution Image</option>
+                  <option value="question_book">Question Book</option>
+                  <option value="quiz">Quiz / Test</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label
+                htmlFor="custom-alert-route"
+                className="text-[11px] font-semibold text-slate-500 dark:text-[#A7B4C7]"
+              >
+                Open Screen When Tapped
+              </label>
+              <select
+                id="custom-alert-route"
+                value={alertTargetRoute}
+                onChange={(e) => setAlertTargetRoute(e.target.value)}
+                className="w-full h-11 px-3 rounded-xl bg-slate-50 dark:bg-[#111C2E] border border-slate-200 dark:border-[#293950] text-sm text-slate-900 dark:text-[#F1F5F9]"
+              >
+                <option value="/">Home Dashboard</option>
+                <option value="subject">Selected Subject Page</option>
+                <option value="/?overlay=question-book">Question Book</option>
+                <option value="/?overlay=quick-quiz">Quick Quiz</option>
+                <option value="/?overlay=practice">Exam Hub</option>
+                <option value="/?overlay=math-solver">Math Solver</option>
+                <option value="/?overlay=python-lab">Python Lab</option>
+              </select>
+            </div>
+
+            <button
+              type="submit"
+              disabled={sendingAlert || !alertTitle.trim() || !alertBody.trim()}
+              className="w-full min-h-[46px] rounded-xl bg-[#0F2747] dark:bg-[#19365F] border border-transparent dark:border-[#335688] text-white text-sm font-semibold flex items-center justify-center gap-2 hover:bg-[#163661] dark:hover:bg-[#22477B] disabled:opacity-60 active:scale-[0.98] transition-all"
+            >
+              <Send size={16} />
+              <span>{sendingAlert ? 'Sending Alert...' : 'Send Phone Alert Now'}</span>
+            </button>
+          </form>
         )}
       </div>
 

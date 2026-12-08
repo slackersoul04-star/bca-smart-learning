@@ -206,6 +206,7 @@ function looksLikeLogic(raw: string): boolean {
     return true;
   }
   if (/\b(AND|OR|XOR|NOT|IMPLIES|IFF)\b/.test(s)) return true;
+  if (/~[a-zA-Z(]/.test(s)) return true;
   // Boolean SOP like A'B + AB' (contains apostrophe ' and uppercase letters)
   if (/[A-Z]'/.test(s) && !/=/.test(s)) return true;
   return false;
@@ -1473,6 +1474,17 @@ function solveGeneralExpression(raw: string): UniversalMathResult {
     }
   }
 
+  const knownTokens =
+    /^(sin|cos|tan|csc|sec|cot|asin|acos|atan|sinh|cosh|tanh|log10|log|ln|exp|sqrt|abs|pi|e|deg|rad|Infinity|inf)$/i;
+  const unknownWords = (s.match(/\b[a-zA-Z]{2,}\b/g) ?? []).filter(
+    (w) => !knownTokens.test(w)
+  );
+  if (unknownWords.length >= 2) {
+    return failResult(
+      'Could not parse expression automatically. Check the matched syllabus concept below or include exact mathematical notation.'
+    );
+  }
+
   if (!mathValStr && !casExactStr) {
     return failResult(
       'Could not parse expression. Try examples like "2x^2 - 5x + 2 = 0", "d/dx(x^3*sin(x))", "int(x^2, x, 0, 3)", or "det([[2,1],[1,3]])".'
@@ -1541,16 +1553,54 @@ function solveGeneralExpression(raw: string): UniversalMathResult {
   };
 }
 
+function preprocessUniversalInput(raw: string): string {
+  let s = raw.trim();
+  // Strip common leading exam framing phrases
+  s = s
+    .replace(
+      /^(?:please\s+)?(?:let\s+[^.]+?\s+be\s+[^.]+\.\s*)?(?:determine\s+whether|show\s+that|prove\s+that|check\s+(?:whether|if)|verify\s+(?:that|whether)|solve\s+(?:the\s+(?:following\s+)?(?:equation|system)\s*)?|find\s+(?:the\s+(?:roots\s+of|value\s+of|solution\s+(?:of|to))?\s*)?|evaluate\s+(?:the\s*)?|compute\s+(?:the\s*)?|calculate\s+(?:the\s*)?)\s*/i,
+      ''
+    )
+    .replace(/\s+(?:for\s+[a-zA-Z]|using\s+truth\s+table)\s*[.?!]*$/i, '')
+    .replace(/[.?!]+$/, '')
+    .trim();
+
+  // Truth table framing: "truth table for (p -> q)"
+  const ttMatch = s.match(/^(?:construct\s+(?:a\s+)?)?truth\s+table\s+(?:for|of)\s+(.+)$/i);
+  if (ttMatch) return ttMatch[1].trim();
+
+  // Calculus prose conversions
+  let m = s.match(
+    /^(?:the\s+)?(?:derivative\s+of|differentiate)\s+(.+?)(?:\s+(?:with\s+respect\s+to|w\.r\.t\.?)\s+([a-zA-Z]))?$/i
+  );
+  if (m) return `diff(${m[1].trim()}, ${m[2] ?? 'x'})`;
+
+  m = s.match(/^integrate\s+(.+?)\s+from\s+([^\s]+)\s+to\s+([^\s.]+)/i);
+  if (m) return `int(${m[1].trim()}, x, ${m[2]}, ${m[3]})`;
+
+  m = s.match(/^(?:the\s+)?(?:integral\s+of|integrate)\s+(.+)$/i);
+  if (m) return `int(${m[1].trim()}, x)`;
+
+  m = s.match(
+    /^(?:the\s+)?limit\s+of\s+(.+?)\s+as\s+([a-zA-Z])\s*(?:->|→|approaches)\s*([^\s.?]+)/i
+  );
+  if (m) return `limit(${m[1].trim()}, ${m[2]}, ${m[3]})`;
+
+  return s || raw.trim();
+}
+
 /**
  * Automatic Expression Router — 100% offline Universal Math Engine.
  */
 export function solveUniversalMath(rawInput: string): UniversalMathResult {
-  const trimmed = rawInput.trim();
-  if (!trimmed) {
+  const rawTrimmed = rawInput.trim();
+  if (!rawTrimmed) {
     return failResult(
       'Enter any math problem — equation, derivative, integral, limit, matrix, logic formula, set, or calculation.'
     );
   }
+
+  const trimmed = preprocessUniversalInput(rawTrimmed);
 
   // 1. Logic & Boolean expressions
   if (looksLikeLogic(trimmed)) {

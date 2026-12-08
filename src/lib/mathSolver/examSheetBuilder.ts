@@ -13,6 +13,7 @@ export interface ExamAnswerSheet {
   given: string[];
   formulaTheorem: string;
   steps: ExamSheetStep[];
+  verification: string[];
   conclusion: string;
   examTip: string;
   bookTopic: BcaBookTopic | null;
@@ -87,7 +88,7 @@ function deriveGivenLines(
   if (firstStep) {
     if (firstStep.math) {
       const splitFirst = firstStep.math
-        .split(/\s*\|\s*|\s{3,}/)
+        .split(/\s*\|\s*|\s{3,}|\n+/)
         .map((x) => x.trim())
         .filter(Boolean);
       for (const item of splitFirst.slice(0, 3)) {
@@ -113,7 +114,7 @@ function addTeacherConnector(detail: string, idx: number, total: number): string
   if (!cleaned) return '';
 
   // Avoid double connectors if already starting with one
-  if (/^(first|now|next|substituting|simplifying|finally|therefore|thus|hence|let)\b/i.test(cleaned)) {
+  if (/^(first|now|next|substituting|simplifying|finally|therefore|thus|hence|let|counterexample|for\s+every|every|write|multiply|compute|subtract|assume|check)\b/i.test(cleaned)) {
     return cleaned;
   }
 
@@ -123,10 +124,10 @@ function addTeacherConnector(detail: string, idx: number, total: number): string
       : cleaned;
 
   if (idx === 0) {
-    return `First, ${loweredFirst}`;
+    return `Let us begin: ${loweredFirst}`;
   }
   if (idx === total - 1 && total > 1) {
-    return `Finally, simplifying the result, ${loweredFirst}`;
+    return `Finally, ${loweredFirst}`;
   }
   const connectors = [
     'Now,',
@@ -141,33 +142,39 @@ function addTeacherConnector(detail: string, idx: number, total: number): string
 function buildConclusionSentence(outcome: SolverOutcome): string {
   if (outcome.conclusion) {
     const c = formatTextbookMathString(outcome.conclusion.trim());
-    return c.startsWith('∴') ? c : `∴ ${c}`;
+    if (/^Therefore\s*\(∴\)/i.test(c)) {
+      return c;
+    }
+    if (c.startsWith('∴')) {
+      return `Therefore (∴), ${c.slice(1).trim()}`;
+    }
+    return `Therefore (∴), ${c}`;
   }
   const ans = formatTextbookMathString(outcome.finalAnswer);
   const cls = outcome.classification?.toLowerCase() ?? '';
 
   if (cls.includes('quadratic')) {
-    return `∴ Therefore, the required roots of the given quadratic equation are ${ans}.`;
+    return `Therefore (∴), the required roots of the given quadratic equation are ${ans}.`;
   }
   if (cls.includes('linear equation')) {
-    return `∴ Therefore, the solution of the linear equation is ${ans}.`;
+    return `Therefore (∴), the solution of the linear equation is ${ans}.`;
   }
   if (cls.includes('derivative')) {
-    return `∴ Therefore, the required derivative is ${ans}.`;
+    return `Therefore (∴), the required derivative is ${ans}.`;
   }
   if (cls.includes('integral')) {
-    return `∴ Therefore, the evaluated integral is ${ans}.`;
+    return `Therefore (∴), the evaluated integral is ${ans}.`;
   }
   if (cls.includes('limit')) {
-    return `∴ Therefore, the limiting value is ${ans}.`;
+    return `Therefore (∴), the limiting value is ${ans}.`;
   }
   if (cls.includes('determinant') || cls.includes('inverse') || cls.includes('eigen')) {
-    return `∴ Hence, the required matrix result is ${ans}.`;
+    return `Therefore (∴), the required matrix result is ${ans}.`;
   }
   if (cls.includes('simplex') || cls.includes('lpp') || cls.includes('gradient')) {
-    return `∴ Therefore, the optimal solution is ${ans}.`;
+    return `Therefore (∴), the optimal solution is ${ans}.`;
   }
-  return `∴ Therefore, the required final answer is ${ans}.`;
+  return `Therefore (∴), the required final answer is ${ans}.`;
 }
 
 export function buildExamAnswerSheet(
@@ -182,13 +189,13 @@ export function buildExamAnswerSheet(
     outcome.formula ??
     bookTopic?.definitionAndTheorem ??
     'Standard algebraic and analytical identities.';
-  const formulaTheorem = `We know that, ${formatTextbookMathString(rawFormula)}`;
+  const formulaTheorem = formatTextbookMathString(rawFormula);
 
   const totalSteps = outcome.steps.length;
   const steps: ExamSheetStep[] = outcome.steps.map((s, idx) => {
     const rawLines = s.math
       ? s.math
-          .split(/\s*\|\s*|\s{3,}/)
+          .split(/\s*\|\s*|\s{3,}|\n+/)
           .map((line) => line.trim())
           .filter(Boolean)
       : [];
@@ -208,10 +215,17 @@ export function buildExamAnswerSheet(
     bookTopic?.examTip ??
     'Write every intermediate substitution clearly and double-check signs before concluding with ∴.';
 
+  const rawVerif = (outcome as SolverOutcome & { verificationLines?: string[] })
+    .verificationLines;
+  const verification = Array.isArray(rawVerif)
+    ? rawVerif.map((v) => formatTextbookMathString(v))
+    : [];
+
   return {
     given,
     formulaTheorem,
     steps,
+    verification,
     conclusion,
     examTip,
     bookTopic,

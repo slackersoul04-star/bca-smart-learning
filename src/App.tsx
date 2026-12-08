@@ -5,7 +5,7 @@
 
 import { GraduationCap } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdminScreen } from './components/AdminScreen';
 import { AuthScreen } from './components/AuthScreen';
 import { BottomNav } from './components/BottomNav';
@@ -19,6 +19,7 @@ import { OfflineIndicator } from './components/PWAControls';
 import { PracticeTestsScreen } from './components/PracticeTestsScreen';
 import { PythonLabScreen } from './components/PythonLabScreen';
 import { QuestionBookScreen } from './components/QuestionBookScreen';
+import { QuickQuizScreen } from './components/QuickQuizScreen';
 import { SavedHubScreen } from './components/SavedHubScreen';
 import { SubjectDetailScreen } from './components/SubjectDetailScreen';
 import { SubjectsScreen } from './components/SubjectsScreen';
@@ -40,7 +41,12 @@ import {
   useSubjects,
   useTopics,
 } from './hooks/useAcademicData';
+import {
+  useAppNotifications,
+  usePushAlerts,
+} from './hooks/useNotifications';
 import type {
+  AppNotification,
   HomeOverlayView,
   QuizCategoryType,
   Subject,
@@ -136,6 +142,10 @@ export default function App() {
     useReaderPreferences(currentUserId);
   const { topics: unitTopicsFallback } = useTopics(selectedUnit?.id ?? null);
 
+  const pushAlerts = usePushAlerts(currentUserId);
+  const appNotifications = useAppNotifications(currentUserId);
+  const initialRouteHandledRef = useRef(false);
+
   const userRole = profile?.role?.toLowerCase() ?? 'student';
   const canAccessAdmin = Boolean(
     session && (userRole === 'admin' || userRole === 'reviewer')
@@ -171,18 +181,23 @@ export default function App() {
     setSelectedTopic(null);
   };
 
+  const [overlayReturnToQuestionBook, setOverlayReturnToQuestionBook] =
+    useState(false);
+
   const handleOpenHomeOverlay = (
     type:
       | 'subjects'
       | 'question-book'
       | 'practice-tests'
       | 'practice'
+      | 'quick-quiz'
       | 'math-solver'
       | 'python-lab'
       | 'saved'
   ) => {
     setActiveTab('home');
     setPracticeReturnTarget(null);
+    setOverlayReturnToQuestionBook(false);
     if (type === 'practice-tests') {
       setHomeOverlay({ type: 'practice-tests' });
     } else {
@@ -191,6 +206,47 @@ export default function App() {
     setSelectedSubject(null);
     setSelectedUnit(null);
     setSelectedTopic(null);
+  };
+
+  const handleOpenMathSolverFromQB = (opts?: {
+    query?: string;
+    tab?: string;
+  }) => {
+    setActiveTab('home');
+    setOverlayReturnToQuestionBook(true);
+    setHomeOverlay({
+      type: 'math-solver',
+      initialQuery: opts?.query,
+      initialTab: opts?.tab,
+    });
+  };
+
+  const handleOpenPythonLabFromQB = (opts?: {
+    code?: string;
+    stdin?: string;
+    title?: string;
+  }) => {
+    setActiveTab('home');
+    setOverlayReturnToQuestionBook(true);
+    setHomeOverlay({
+      type: 'python-lab',
+      initialCode: opts?.code,
+      initialStdin: opts?.stdin,
+      initialTitle: opts?.title,
+    });
+  };
+
+  const handleBackFromToolOverlay = () => {
+    if (overlayReturnToQuestionBook) {
+      setOverlayReturnToQuestionBook(false);
+      setHomeOverlay({ type: 'question-book' });
+      return;
+    }
+    setHomeOverlay({ type: 'none' });
+    setSelectedSubject(null);
+    setSelectedUnit(null);
+    setSelectedTopic(null);
+    setActiveTab('home');
   };
 
   const handleOpenPracticeTests = (opts?: {
@@ -309,12 +365,104 @@ export default function App() {
   };
 
   const handleBackToHome = () => {
+    setOverlayReturnToQuestionBook(false);
     setHomeOverlay({ type: 'none' });
     setSelectedSubject(null);
     setSelectedUnit(null);
     setSelectedTopic(null);
     setActiveTab('home');
   };
+
+  const navigateFromTargetRoute = useCallback(
+    (targetRoute?: string | null, fallbackSubjectCode?: string | null) => {
+      const raw = (targetRoute ?? '/').trim();
+      let url: URL;
+      try {
+        url = new URL(raw, window.location.origin);
+      } catch {
+        url = new URL('/', window.location.origin);
+      }
+
+      const overlayParam = url.searchParams.get('overlay');
+      const subjectParam =
+        url.searchParams.get('subject') || fallbackSubjectCode || null;
+
+      if (
+        overlayParam === 'question-book' ||
+        overlayParam === 'quick-quiz' ||
+        overlayParam === 'practice' ||
+        overlayParam === 'practice-tests' ||
+        overlayParam === 'math-solver' ||
+        overlayParam === 'python-lab' ||
+        overlayParam === 'subjects' ||
+        overlayParam === 'saved'
+      ) {
+        setActiveTab('home');
+        setSelectedSubject(null);
+        setSelectedUnit(null);
+        setSelectedTopic(null);
+        if (overlayParam === 'quick-quiz' && subjectParam) {
+          setHomeOverlay({
+            type: 'quick-quiz',
+            initialSubjectCode: subjectParam,
+          });
+        } else {
+          setHomeOverlay({ type: overlayParam } as HomeOverlayView);
+        }
+        return;
+      }
+
+      if (subjectParam && subjects.length > 0) {
+        const normalized = subjectParam.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+        const matched = subjects.find(
+          (s) =>
+            s.code.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() === normalized ||
+            s.id === subjectParam
+        );
+        if (matched) {
+          setActiveTab('home');
+          setHomeOverlay({ type: 'none' });
+          setSelectedSubject(matched);
+          setSelectedUnit(null);
+          setSelectedTopic(null);
+          return;
+        }
+      }
+
+      setActiveTab('home');
+      setHomeOverlay({ type: 'none' });
+      setSelectedSubject(null);
+      setSelectedUnit(null);
+      setSelectedTopic(null);
+    },
+    [subjects]
+  );
+
+  useEffect(() => {
+    if (initialRouteHandledRef.current) return;
+    const search = window.location.search;
+    if (!search || (!search.includes('subject=') && !search.includes('overlay='))) {
+      initialRouteHandledRef.current = true;
+      return;
+    }
+    if (subjects.length === 0) return;
+    initialRouteHandledRef.current = true;
+    navigateFromTargetRoute(`${window.location.pathname}${search}`);
+    window.history.replaceState({}, '', window.location.pathname);
+  }, [subjects, navigateFromTargetRoute]);
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const handleMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'PUSH_NAVIGATE' && typeof event.data.url === 'string') {
+        navigateFromTargetRoute(event.data.url);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleMessage);
+    };
+  }, [navigateFromTargetRoute]);
 
   const handleSignOut = async () => {
     await signOut();
@@ -505,6 +653,8 @@ export default function App() {
             <QuestionBookScreen
               subjects={subjects}
               onBack={handleBackToHome}
+              onOpenMathSolver={handleOpenMathSolverFromQB}
+              onOpenPythonLab={handleOpenPythonLabFromQB}
             />
           );
         case 'practice-tests':
@@ -539,10 +689,34 @@ export default function App() {
               onRecordStudySeconds={recordStudySeconds}
             />
           );
+        case 'quick-quiz':
+          return (
+            <QuickQuizScreen
+              initialSubjectCode={homeOverlay.initialSubjectCode}
+              subjects={subjects}
+              onSaveAttempt={saveQuizAttempt}
+              onRecordStudySeconds={recordStudySeconds}
+              onBack={handleBackToHome}
+              onOpenExamHub={() => handleOpenHomeOverlay('practice')}
+            />
+          );
         case 'math-solver':
-          return <MathSolverScreen onBack={handleBackToHome} />;
+          return (
+            <MathSolverScreen
+              onBack={handleBackFromToolOverlay}
+              initialQuery={homeOverlay.initialQuery}
+              initialTab={homeOverlay.initialTab}
+            />
+          );
         case 'python-lab':
-          return <PythonLabScreen onBack={handleBackToHome} />;
+          return (
+            <PythonLabScreen
+              onBack={handleBackFromToolOverlay}
+              initialCode={homeOverlay.initialCode}
+              initialStdin={homeOverlay.initialStdin}
+              initialTitle={homeOverlay.initialTitle}
+            />
+          );
         case 'saved':
           return (
             <SavedHubScreen
@@ -585,7 +759,7 @@ export default function App() {
             onSelectSubject={handleOpenSubject}
             onResumeStudy={handleResumeStudy}
             onOpenQuestionBook={() => handleOpenHomeOverlay('question-book')}
-            onOpenPractice={() => handleOpenHomeOverlay('practice')}
+            onOpenPractice={() => handleOpenHomeOverlay('quick-quiz')}
             onOpenMathSolver={() => handleOpenHomeOverlay('math-solver')}
             onOpenPythonLab={handleOpenPythonLab}
             onOpenSavedHub={() => handleOpenHomeOverlay('saved')}
@@ -593,6 +767,27 @@ export default function App() {
             onAddTarget={addTarget}
             onToggleTarget={toggleTarget}
             onRemoveTarget={removeTarget}
+            pushSupported={pushAlerts.supported}
+            pushSubscribed={pushAlerts.subscribed}
+            pushBusy={pushAlerts.busy}
+            pushFeedback={pushAlerts.feedback}
+            onClearPushFeedback={pushAlerts.clearFeedback}
+            onTogglePhoneAlerts={() => {
+              void pushAlerts.togglePhoneAlerts();
+            }}
+            notifications={appNotifications.notifications}
+            notificationsLoading={appNotifications.loading}
+            notificationsError={appNotifications.error}
+            readNotificationIds={Array.from(appNotifications.readIds)}
+            unreadNotificationsCount={appNotifications.unreadCount}
+            onRefreshNotifications={() => {
+              void appNotifications.refetch();
+            }}
+            onMarkNotificationRead={appNotifications.markAsRead}
+            onMarkAllNotificationsRead={appNotifications.markAllAsRead}
+            onNavigateFromNotification={(item: AppNotification) =>
+              navigateFromTargetRoute(item.target_route, item.subject_code)
+            }
           />
         );
       case 'progress':
@@ -608,7 +803,7 @@ export default function App() {
             studyTime={studyTime}
             onSelectSubject={handleOpenSubject}
             onStartRevision={handleStartRevision}
-            onOpenPractice={() => handleOpenHomeOverlay('practice')}
+            onOpenPractice={() => handleOpenHomeOverlay('quick-quiz')}
           />
         );
       case 'admin':
@@ -672,6 +867,14 @@ export default function App() {
             onResetProgress={resetProgress}
             onSignOut={handleSignOut}
             onRequestSignIn={() => setGuestMode(false)}
+            pushSupported={pushAlerts.supported}
+            pushPermission={pushAlerts.permission}
+            pushSubscribed={pushAlerts.subscribed}
+            pushBusy={pushAlerts.busy}
+            pushFeedback={pushAlerts.feedback}
+            onTogglePhoneAlerts={() => {
+              void pushAlerts.togglePhoneAlerts();
+            }}
           />
         );
     }

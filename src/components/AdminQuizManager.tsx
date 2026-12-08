@@ -23,6 +23,7 @@ import type {
   Subject,
   Unit,
 } from '../types/academic';
+import { publishAppNotification } from '../utils/pushNotifications';
 
 interface AdminQuizManagerProps {
   orderedSubjects: Subject[];
@@ -421,11 +422,32 @@ export function AdminQuizManager({
         message: normalizeSupabaseError(result.error).message,
       });
     } else {
+      if (!editingId) {
+        const subject = orderedSubjects.find((s) => s.id === subjectId);
+        const unit = units.find((u) => u.id === unitId);
+        const quizLabel =
+          quizType === 'unit_test'
+            ? 'Unit Test Paper'
+            : quizType === 'mock_test'
+              ? 'Full Mock Test'
+              : 'Quick Quiz';
+        await publishAppNotification({
+          title: `New ${quizLabel} · ${subject?.code ?? 'BCA'}`,
+          body: unit
+            ? `Unit ${unit.unit_number}: ${questionText.trim().slice(0, 100)}`
+            : questionText.trim().slice(0, 110),
+          subject_code: subject?.code ?? null,
+          material_type: 'quiz',
+          target_route: subject?.code
+            ? `/?overlay=quick-quiz&subject=${encodeURIComponent(subject.code)}`
+            : '/?overlay=quick-quiz',
+        });
+      }
       onFeedback({
         type: 'success',
         message: editingId
           ? 'Quiz item updated in Supabase.'
-          : 'Question saved to Supabase quizzes table.',
+          : 'Question saved and students notified.',
       });
       resetForm();
       await refetch();
@@ -465,9 +487,22 @@ export function AdminQuizManager({
         message: normalizeSupabaseError(error).message,
       });
     } else {
+      const subject = orderedSubjects.find((s) => s.id === subjectId);
+      const unit = units.find((u) => u.id === unitId);
+      await publishAppNotification({
+        title: `New Quiz Set · ${subject?.code ?? 'BCA'}`,
+        body: unit
+          ? `${parsedBulk.rows.length} new questions added to Unit ${unit.unit_number}.`
+          : `${parsedBulk.rows.length} new quiz questions added.`,
+        subject_code: subject?.code ?? null,
+        material_type: 'quiz',
+        target_route: subject?.code
+          ? `/?overlay=quick-quiz&subject=${encodeURIComponent(subject.code)}`
+          : '/?overlay=quick-quiz',
+      });
       onFeedback({
         type: 'success',
-        message: `Uploaded ${parsedBulk.rows.length} questions to Supabase quizzes table.`,
+        message: `Uploaded ${parsedBulk.rows.length} questions and notified students.`,
       });
       setBulkJson('');
       await refetch();

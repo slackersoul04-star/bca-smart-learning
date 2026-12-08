@@ -51,7 +51,9 @@ import {
   LoadingListSkeleton,
   SupabaseErrorCard,
 } from './StatusViews';
+import { TopicNotebookPhotosSection } from './TopicNotebookPhotosSection';
 import { TopicStatusBadge } from './TopicStatusBadge';
+import { isPhotoNotebookSubjectCode } from '../utils/topicPhotoStorage';
 
 type ReaderTab = 'notes' | 'examples' | 'questions';
 
@@ -192,6 +194,9 @@ export function TopicReaderScreen({
     const t = window.setTimeout(() => setStatusNotice(null), 2600);
     return () => window.clearTimeout(t);
   }, [statusNotice]);
+
+  const isPhotoNotebookSubject = isPhotoNotebookSubjectCode(subject.code);
+  const showTextNoteControls = !(isPhotoNotebookSubject && activeTab === 'notes');
 
   const resolvedMarkdown =
     content?.body_markdown || offlineNote?.bodyMarkdown || '';
@@ -528,7 +533,8 @@ export function TopicReaderScreen({
         </div>
 
         {/* Phase 4 Reader Action Bar: Offline Save, Share Note, Inline Search, Highlight Definitions */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 select-none">
+        {showTextNoteControls && (
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 select-none">
           <button
             type="button"
             onClick={handleToggleOffline}
@@ -588,10 +594,11 @@ export function TopicReaderScreen({
             <Highlighter size={14} />
             <span>{highlightMode ? 'Tap to Save' : 'Highlight'}</span>
           </button>
-        </div>
+          </div>
+        )}
 
         {/* Inline Search Bar */}
-        {searchOpen && (
+        {showTextNoteControls && searchOpen && (
           <div className="rounded-2xl p-2.5 bg-white dark:bg-[#17243A] border border-slate-200/80 dark:border-[#293950] shadow-xs flex items-center gap-2">
             <Search size={15} className="text-slate-400 dark:text-[#A7B4C7] ml-1.5 shrink-0" />
             <input
@@ -624,7 +631,7 @@ export function TopicReaderScreen({
         )}
 
         {/* Highlight Mode Guidance Banner */}
-        {highlightMode && (
+        {showTextNoteControls && highlightMode && (
           <div className="rounded-2xl px-3.5 py-2.5 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 flex items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
             <div className="flex items-center gap-2 min-w-0">
               <Highlighter size={14} className="shrink-0" />
@@ -726,15 +733,25 @@ export function TopicReaderScreen({
           </button>
         </div>
 
-        {/* TAB 1: NOTES & DEFINITIONS */}
+        {/* TAB 1: NOTES & DEFINITIONS (or My Notebook Photos for BCAM112 / BCAC114) */}
         {activeTab === 'notes' && (
           <div
             role="tabpanel"
-            onMouseUp={handleSelectionCapture}
-            onTouchEnd={handleSelectionCapture}
+            onMouseUp={isPhotoNotebookSubject ? undefined : handleSelectionCapture}
+            onTouchEnd={isPhotoNotebookSubject ? undefined : handleSelectionCapture}
             className="space-y-4"
           >
-            {loading && !isUsingOfflineFallback ? (
+            {isPhotoNotebookSubject ? (
+              <TopicNotebookPhotosSection
+                topicId={topic.id}
+                subjectCode={subject.code}
+                unitNumber={unit.unit_number}
+                topicTitle={topic.title}
+                isCompleted={isCompleted}
+                completing={completing}
+                onMarkCompleted={handleMarkCompletedClick}
+              />
+            ) : loading && !isUsingOfflineFallback ? (
               <LoadingListSkeleton count={2} />
             ) : error && !isUsingOfflineFallback ? (
               <SupabaseErrorCard
@@ -845,17 +862,18 @@ export function TopicReaderScreen({
               </section>
             )}
 
-            {(!loading || isUsingOfflineFallback) &&
-              (!error || isUsingOfflineFallback) && (
-                <button
-                  type="button"
-                  onClick={() => switchTab('examples')}
-                  className="w-full min-h-[48px] rounded-2xl px-4 py-3 bg-white dark:bg-[#17243A] border border-slate-200/80 dark:border-[#293950] shadow-xs text-[#0F2747] dark:text-[#73A8FF] hover:bg-slate-50 dark:hover:bg-[#19365F] active:scale-[0.98] transition-all flex items-center justify-between gap-3 text-sm font-semibold select-none"
-                >
-                  <span>Next: Solved Examples</span>
-                  <ArrowRight size={17} className="shrink-0" />
-                </button>
-              )}
+            {(isPhotoNotebookSubject ||
+              ((!loading || isUsingOfflineFallback) &&
+                (!error || isUsingOfflineFallback))) && (
+              <button
+                type="button"
+                onClick={() => switchTab('examples')}
+                className="w-full min-h-[48px] rounded-2xl px-4 py-3 bg-white dark:bg-[#17243A] border border-slate-200/80 dark:border-[#293950] shadow-xs text-[#0F2747] dark:text-[#73A8FF] hover:bg-slate-50 dark:hover:bg-[#19365F] active:scale-[0.98] transition-all flex items-center justify-between gap-3 text-sm font-semibold select-none"
+              >
+                <span>Next: Solved Examples</span>
+                <ArrowRight size={17} className="shrink-0" />
+              </button>
+            )}
           </div>
         )}
 
@@ -1124,8 +1142,9 @@ export function TopicReaderScreen({
         )}
 
         {/* Previous & Next Topic Navigation */}
-        {(!loading || isUsingOfflineFallback) &&
-          (!error || isUsingOfflineFallback) &&
+        {(isPhotoNotebookSubject ||
+          ((!loading || isUsingOfflineFallback) &&
+            (!error || isUsingOfflineFallback))) &&
           !readingMode &&
           (prevTopic || nextTopic) && (
             <div
@@ -1179,8 +1198,9 @@ export function TopicReaderScreen({
       </article>
 
       {/* Pinned Bottom "Mark Topic Completed" Bar */}
-      {(!loading || isUsingOfflineFallback) &&
-        (!error || isUsingOfflineFallback) && (
+      {(isPhotoNotebookSubject ||
+        ((!loading || isUsingOfflineFallback) &&
+          (!error || isUsingOfflineFallback))) && (
           <div
             className={`sticky bottom-0 z-10 bg-gradient-to-t pt-3 pb-4 px-4 select-none ${
               readingMode

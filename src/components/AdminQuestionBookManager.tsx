@@ -19,6 +19,7 @@ import { getSubjectVisual } from '../lib/subjectVisuals';
 import { supabase } from '../lib/supabase';
 import type { QuestionBookEntry, Subject, Unit } from '../types/academic';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { publishAppNotification } from '../utils/pushNotifications';
 
 interface AdminQuestionBookManagerProps {
   orderedSubjects: Subject[];
@@ -253,11 +254,23 @@ export function AdminQuestionBookManager({
         message: normalizeSupabaseError(result.error).message,
       });
     } else {
+      if (!editingId) {
+        const subject = orderedSubjects.find((s) => s.id === subjectId);
+        const unit = units.find((u) => u.id === unitId);
+        const snippet = questionText.trim().slice(0, 110);
+        await publishAppNotification({
+          title: `New Question Book Q&A · ${subject?.code ?? 'BCA'}`,
+          body: unit ? `Unit ${unit.unit_number}: ${snippet}` : snippet,
+          subject_code: subject?.code ?? null,
+          material_type: 'question_book',
+          target_route: '/?overlay=question-book',
+        });
+      }
       onFeedback({
         type: 'success',
         message: editingId
           ? 'Question Book entry updated in Supabase.'
-          : 'Question & Answer uploaded to Question Book.',
+          : 'Question & Answer uploaded and students notified.',
       });
       resetForm();
       await refetch();
@@ -298,11 +311,22 @@ export function AdminQuestionBookManager({
         message: normalizeSupabaseError(error).message,
       });
     } else {
+      const subject = orderedSubjects.find((s) => s.id === subjectId);
+      const unit = units.find((u) => u.id === unitId);
+      await publishAppNotification({
+        title: `New Question Book Set · ${subject?.code ?? 'BCA'}`,
+        body: unit
+          ? `${parsedBulk.rows.length} new Q&As added to Unit ${unit.unit_number}.`
+          : `${parsedBulk.rows.length} new Q&As added to Question Book.`,
+        subject_code: subject?.code ?? null,
+        material_type: 'question_book',
+        target_route: '/?overlay=question-book',
+      });
       onFeedback({
         type: 'success',
         message: `Uploaded ${parsedBulk.rows.length} ${
           parsedBulk.rows.length === 1 ? 'question' : 'questions'
-        } to Supabase question_book table.`,
+        } and notified students.`,
       });
       setBulkJson('');
       await refetch();

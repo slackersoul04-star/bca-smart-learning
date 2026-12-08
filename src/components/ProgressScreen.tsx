@@ -9,7 +9,7 @@ import {
   Sparkles,
   TrendingUp,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toLocalDateKey, useSyllabusSnapshot } from '../hooks/useAcademicData';
 import {
   getSubjectVisual,
@@ -21,6 +21,11 @@ import type {
   Subject,
   Unit,
 } from '../types/academic';
+import {
+  PRACTICE_SYNC_EVENT,
+  readOfflinePracticeSummary,
+  type OfflinePracticeSummary,
+} from '../utils/offlinePracticeSync';
 import { LoadingListSkeleton, SupabaseErrorCard } from './StatusViews';
 
 interface ProgressScreenProps {
@@ -183,6 +188,19 @@ export function ProgressScreen({
   const [expandedSubjectIds, setExpandedSubjectIds] = useState<
     Record<string, boolean>
   >({});
+  const [offlinePractice, setOfflinePractice] =
+    useState<OfflinePracticeSummary>(() => readOfflinePracticeSummary());
+
+  useEffect(() => {
+    const sync = () => setOfflinePractice(readOfflinePracticeSummary());
+    sync();
+    window.addEventListener(PRACTICE_SYNC_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(PRACTICE_SYNC_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
 
   const orderedSubjects = useMemo(
     () => sortSubjectsLogically(subjects),
@@ -628,6 +646,51 @@ export function ProgressScreen({
               </span>
               <ArrowRight size={11} />
             </button>
+          </div>
+        </section>
+
+        {/* 2b. Offline Question Bank & Quick Quiz Solved Tracker */}
+        <section
+          aria-label="Offline practice progress"
+          className="bg-white dark:bg-[#17243A] rounded-2xl p-4 border border-slate-100 dark:border-[#293950] shadow-sm space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-sm font-bold text-[#0F2747] dark:text-[#F1F5F9]">
+              Question Book &amp; Quick Quiz Sync
+            </h3>
+            <span className="font-mono-code text-xs font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+              {offlinePractice.combinedSolvedCount}/
+              {offlinePractice.combinedTotalCount} Solved
+            </span>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-transparent dark:border-[#293950] px-2.5 py-2">
+              <p className="font-mono-code text-sm font-bold text-[#0F2747] dark:text-[#73A8FF] tabular-nums">
+                {offlinePractice.qbSolvedCount}/{offlinePractice.qbTotalCount}
+              </p>
+              <p className="text-[10px] font-semibold text-slate-500 dark:text-[#A7B4C7]">
+                QB Solved
+              </p>
+            </div>
+            <div className="rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-transparent dark:border-[#293950] px-2.5 py-2">
+              <p className="font-mono-code text-sm font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                {offlinePractice.quizMasteredCount}/
+                {offlinePractice.quizTotalCount}
+              </p>
+              <p className="text-[10px] font-semibold text-slate-500 dark:text-[#A7B4C7]">
+                MCQs Solved
+              </p>
+            </div>
+            <div className="rounded-xl bg-[#F6F8FC] dark:bg-[#111C2E] border border-transparent dark:border-[#293950] px-2.5 py-2">
+              <p className="font-mono-code text-sm font-bold text-amber-700 dark:text-amber-300 tabular-nums">
+                {offlinePractice.sprintStreak}d ·{' '}
+                {offlinePractice.quizMistakesCount}
+              </p>
+              <p className="text-[10px] font-semibold text-slate-500 dark:text-[#A7B4C7]">
+                Streak · Mistakes
+              </p>
+            </div>
           </div>
         </section>
 

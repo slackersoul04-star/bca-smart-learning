@@ -283,10 +283,20 @@ function OfflineMatplotlibPreview({ chart }: { chart: PythonChartData }) {
 
 interface PythonLabScreenProps {
   onBack: () => void;
+  initialCode?: string;
+  initialStdin?: string;
+  initialTitle?: string;
 }
 
-export function PythonLabScreen({ onBack }: PythonLabScreenProps) {
-  const [activeTab, setActiveTab] = useState<LabTab>('solver');
+export function PythonLabScreen({
+  onBack,
+  initialCode,
+  initialStdin,
+  initialTitle,
+}: PythonLabScreenProps) {
+  const [activeTab, setActiveTab] = useState<LabTab>(
+    initialCode ? 'playground' : 'solver'
+  );
 
   // Solver & Library filter state
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -299,14 +309,24 @@ export function PythonLabScreen({ onBack }: PythonLabScreenProps) {
   const [copiedSolverCode, setCopiedSolverCode] = useState(false);
 
   // Playground state
-  const [activeProgram, setActiveProgram] = useState<PythonLabProgram>(
-    BCAC114_LAB_PROGRAMS[0]
+  const [activeProgram, setActiveProgram] = useState<PythonLabProgram>(() =>
+    initialCode
+      ? {
+          ...BCAC114_LAB_PROGRAMS[0],
+          id: 'qb-crosslink-program',
+          title: initialTitle ?? 'Question Book Python Program',
+          code: initialCode,
+          sampleInput: initialStdin ?? '',
+        }
+      : BCAC114_LAB_PROGRAMS[0]
   );
-  const [code, setCode] = useState<string>(BCAC114_LAB_PROGRAMS[0].code);
+  const [code, setCode] = useState<string>(
+    initialCode ?? BCAC114_LAB_PROGRAMS[0].code
+  );
   const [stdinText, setStdinText] = useState<string>(
-    BCAC114_LAB_PROGRAMS[0].sampleInput ?? ''
+    initialStdin ?? BCAC114_LAB_PROGRAMS[0].sampleInput ?? ''
   );
-  const [showStdin, setShowStdin] = useState<boolean>(false);
+  const [showStdin, setShowStdin] = useState<boolean>(Boolean(initialStdin));
   const [playgroundViewMode, setPlaygroundViewMode] =
     useState<SolutionViewMode>('code');
 
@@ -338,6 +358,17 @@ export function PythonLabScreen({ onBack }: PythonLabScreenProps) {
       setSelectedProgram(filteredPrograms[0]);
     }
   }, [filteredPrograms, selectedProgram.id]);
+
+  // Auto-run initialCode on mount when launched from Question Book
+  useEffect(() => {
+    if (!initialCode) return;
+    const res = runFallbackPython(initialCode, initialStdin ?? '');
+    setStdout(res.stdout);
+    setCharts(res.charts ?? []);
+    setRunError(res.error);
+    setErrorLine(res.errorLine);
+    setLastEngine('offline-fallback');
+  }, [initialCode, initialStdin]);
 
   // Gently check Pyodide when entering Playground if online; instant offline engine otherwise
   useEffect(() => {
